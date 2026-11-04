@@ -822,3 +822,5 @@ html[data-theme="light"] .auth-overlay{
 .toast.remind{bottom:76px; border-color:var(--yellow); z-index:85;}
 /* Tendly icon next to the name in the top bar */
 .brand-icon{width:28px; height:28px; border-radius:7px; object-fit:cover; flex-shrink:0;}
+/* Logo lives in the top bar and the browser tab, not the sidebar */
+.sidebar .logo{display:none;}
