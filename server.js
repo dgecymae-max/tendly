@@ -358,7 +358,48 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
+// ---------- Create the tables on startup (safe to run every time; does nothing if they exist) ----------
+async function ensureTables() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS users (
+    id             INT AUTO_INCREMENT PRIMARY KEY,
+    name           VARCHAR(100) NOT NULL,
+    email          VARCHAR(255) NOT NULL UNIQUE,
+    password_hash  VARCHAR(255) NOT NULL,
+    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB`);
+
+  await pool.query(`CREATE TABLE IF NOT EXISTS tasks (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    user_id       INT NULL,
+    title         VARCHAR(255) NOT NULL,
+    due_date      DATE NULL,
+    remind_at     DATETIME NULL,
+    status        ENUM('Not started','Working on it','Stuck','Done') NOT NULL DEFAULT 'Not started',
+    details       TEXT NULL,
+    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_tasks_user (user_id),
+    CONSTRAINT fk_tasks_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`);
+
+  await pool.query(`CREATE TABLE IF NOT EXISTS subtasks (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    task_id       INT NOT NULL,
+    title         VARCHAR(255) NOT NULL,
+    done          TINYINT(1) NOT NULL DEFAULT 0,
+    sort_order    INT NOT NULL DEFAULT 0,
+    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`);
+}
+
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`Tendly server running at http://localhost:${PORT}`);
-});
+ensureTables()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Tendly server running at http://localhost:${PORT}`);
+    });
+  })
+  .catch(err => {
+    console.error('Could not set up the database tables:', err.message);
+    process.exit(1);
+  });
