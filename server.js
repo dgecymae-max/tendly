@@ -1,0 +1,364 @@
+require('dotenv').config();
+const express = require('express');
+const mysql = require('mysql2/promise');
+const cors = require('cors');
+const path = require('path');
+const bcrypt = require('bcryptjs');
+const session = require('express-session');
+const MySQLStore = require('express-mysql-session')(session);
+const rateLimit = require('express-rate-limit');
+
+const isProd = process.env.NODE_ENV === 'production';
+if (isProd && !process.env.SESSION_SECRET) {
+  console.error('SESSION_SECRET must be set when NODE_ENV=production');
+  process.exit(1);
+}
+
+const app = express();
+if (isProd) app.set('trust proxy', 1); // needed behind Nginx / Render / Railway etc. for secure cookies
+app.use(cors());
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+app.get('/', (req, res) => res.redirect('/tendly.html'));
+
+// ---------- DB connection pool ----------
+const pool = mysql.createPool({
+  host: process.env.DB_HOST || 'localhost',
+  port: process.env.DB_PORT || 3306,
+  user: process.env.DB_USER || 'tendly',
+  password: process.env.DB_PASSWORD || 'tendlypass',
+  database: process.env.DB_NAME || 'tendly_db',
+  waitForConnections: true,
+  connectionLimit: 10,
+  dateStrings: true, // return DATE/DATETIME as plain strings, not JS Date objects (avoids timezone drift)
+});
+
+// ---------- Sessions (stored in MySQL; the `sessions` table is created automatically) ----------
+app.use(
+  session({
+    name: 'tendly.sid',
+    secret: process.env.SESSION_SECRET || 'dev-only-secret-change-me',
+    resave: false,
+    saveUninitialized: false,
+    store: new MySQLStore({}, pool),
+    cookie: {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'true' : isProd,
+      maxAge: 1000 * 60 * 60 * 24 * 14, // 14 days
+    },
+  })
+);
+
+// ---------- Helpers: map between DB rows and the shape the frontend expects ----------
+// DB: due_date 'YYYY-MM-DD', remind_at 'YYYY-MM-DD HH:MM:SS'
+// API/frontend: due 'YYYY-MM-DD', remind 'YYYY-MM-DDTHH:MM' (matches <input type="datetime-local">)
+function dbDateTimeToApi(v) {
+  if (!v) return '';
+  return v.replace(' ', 'T').slice(0, 16);
+}
+function apiDateTimeToDb(v) {
+  if (!v) return null;
+  return v.replace('T', ' ') + (v.length === 16 ? ':00' : '');
+}
+
+// Only returns the task if it belongs to this user
+async function fetchTaskWithSubtasks(taskId, userId) {
+  const [[task]] = await pool.query('SELECT * FROM tasks WHERE id = ? AND user_id = ?', [taskId, userId]);
+  if (!task) return null;
+  const [subtasks] = await pool.query(
+    'SELECT id, title, done FROM subtasks WHERE task_id = ? ORDER BY sort_order ASC, id ASC',
+    [taskId]
+  );
+  return {
+    id: task.id,
+    title: task.title,
+    due: task.due_date || '',
+    remind: dbDateTimeToApi(task.remind_at),
+    status: task.status,
+    details: task.details || '',
+    subtasks: subtasks.map(s => ({ id: 'db' + s.id, title: s.title, done: !!s.done })),
+  };
+}
+
+// Earliest due date the server accepts. It allows one day of slack so that users in
+// timezones ahead of / behind the server can still pick "today" on their own calendar.
+function earliestAllowedDue() {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+// ---------- Accounts ----------
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const cleanEmail = v => String(v || '').trim().toLowerCase();
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12); // keeps login timing similar for unknown emails
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many attempts. Please try again in a few minutes.' },
+});
+
+function requireAuth(req, res, next) {
+  if (!req.session.userId) return res.status(401).json({ error: 'Not signed in' });
+  next();
+}
+
+// New session id on login (prevents session fixation)
+function startSession(req, user) {
+  return new Promise((resolve, reject) => {
+    req.session.regenerate(err => {
+      if (err) return reject(err);
+      req.session.userId = user.id;
+      req.session.save(err2 => (err2 ? reject(err2) : resolve()));
+    });
+  });
+}
+
+// POST /api/auth/register
+app.post('/api/auth/register', authLimiter, async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  const email = cleanEmail(req.body.email);
+  const password = String(req.body.password || '');
+
+  if (!name || name.length > 100) return res.status(400).json({ error: 'Please enter your name.' });
+  if (!EMAIL_RE.test(email) || email.length > 255)
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  if (password.length < 8 || Buffer.byteLength(password) > 72)
+    return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+
+  const conn = await pool.getConnection();
+  try {
+    const hash = await bcrypt.hash(password, 12);
+    await conn.beginTransaction();
+    const [r] = await conn.query('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)', [name, email, hash]);
+    const [[{ c }]] = await conn.query('SELECT COUNT(*) AS c FROM users');
+    // the very first account inherits any tasks created before accounts existed
+    if (Number(c) === 1) await conn.query('UPDATE tasks SET user_id = ? WHERE user_id IS NULL', [r.insertId]);
+    await conn.commit();
+
+    const user = { id: r.insertId, name, email };
+    await startSession(req, user);
+    res.status(201).json({ user });
+  } catch (err) {
+    await conn.rollback();
+    if (err.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'An account with that email already exists.' });
+    console.error(err);
+    res.status(500).json({ error: 'Failed to create account' });
+  } finally {
+    conn.release();
+  }
+});
+
+// POST /api/auth/login
+app.post('/api/auth/login', authLimiter, async (req, res) => {
+  const email = cleanEmail(req.body.email);
+  const password = String(req.body.password || '');
+  if (!email || !password) return res.status(400).json({ error: 'Enter your email and password.' });
+
+  try {
+    const [rows] = await pool.query('SELECT id, name, email, password_hash FROM users WHERE email = ?', [email]);
+    const row = rows[0];
+    const ok = await bcrypt.compare(password, row ? row.password_hash : DUMMY_HASH);
+    if (!row || !ok) return res.status(401).json({ error: 'Incorrect email or password.' });
+
+    const user = { id: row.id, name: row.name, email: row.email };
+    await startSession(req, user);
+    res.json({ user });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to sign in' });
+  }
+});
+
+// POST /api/auth/logout
+app.post('/api/auth/logout', (req, res) => {
+  req.session.destroy(err => {
+    if (err) {
+      console.error(err);
+      return res.status(500).json({ error: 'Failed to log out' });
+    }
+    res.clearCookie('tendly.sid');
+    res.json({ ok: true });
+  });
+});
+
+// GET /api/auth/me — who is signed in (401 if nobody)
+app.get('/api/auth/me', async (req, res) => {
+  if (!req.session.userId) return res.status(401).json({ error: 'Not signed in' });
+  try {
+    const [rows] = await pool.query('SELECT id, name, email FROM users WHERE id = ?', [req.session.userId]);
+    if (!rows[0]) return req.session.destroy(() => res.status(401).json({ error: 'Not signed in' }));
+    res.json({ user: rows[0] });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load account' });
+  }
+});
+
+// Everything under /api/tasks needs a signed-in user
+app.use('/api/tasks', requireAuth);
+
+// ---------- Routes ----------
+
+// GET /api/tasks — list the signed-in user's tasks with their subtasks
+app.get('/api/tasks', async (req, res) => {
+  try {
+    const userId = req.session.userId;
+    const [tasks] = await pool.query('SELECT id FROM tasks WHERE user_id = ? ORDER BY created_at ASC, id ASC', [userId]);
+    const full = await Promise.all(tasks.map(t => fetchTaskWithSubtasks(t.id, userId)));
+    res.json(full);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load tasks' });
+  }
+});
+
+// POST /api/tasks — create a task (with optional subtasks)
+app.post('/api/tasks', async (req, res) => {
+  const userId = req.session.userId;
+  const { title, due, remind, status, details, subtasks } = req.body;
+  if (!title || !title.trim()) return res.status(400).json({ error: 'Title is required' });
+  if (due && due < earliestAllowedDue()) return res.status(400).json({ error: 'Due date must be today or later.' });
+  if (status === 'Done' && Array.isArray(subtasks) && subtasks.some(s => !s.done))
+    return res.status(400).json({ error: 'Finish all subtasks before marking this task Done.' });
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [result] = await conn.query(
+      'INSERT INTO tasks (user_id, title, due_date, remind_at, status, details) VALUES (?, ?, ?, ?, ?, ?)',
+      [userId, title.trim(), due || null, apiDateTimeToDb(remind), status || 'Not started', details || '']
+    );
+    const taskId = result.insertId;
+
+    if (Array.isArray(subtasks)) {
+      for (let i = 0; i < subtasks.length; i++) {
+        await conn.query(
+          'INSERT INTO subtasks (task_id, title, done, sort_order) VALUES (?, ?, ?, ?)',
+          [taskId, subtasks[i].title, subtasks[i].done ? 1 : 0, i]
+        );
+      }
+    }
+    await conn.commit();
+    const full = await fetchTaskWithSubtasks(taskId, userId);
+    res.status(201).json(full);
+  } catch (err) {
+    await conn.rollback();
+    console.error(err);
+    res.status(500).json({ error: 'Failed to create task' });
+  } finally {
+    conn.release();
+  }
+});
+
+// PUT /api/tasks/:id — update a task's fields and replace its subtasks
+app.put('/api/tasks/:id', async (req, res) => {
+  const userId = req.session.userId;
+  const taskId = Number(req.params.id);
+  const { title, due, remind, status, details, subtasks } = req.body;
+  if (!title || !title.trim()) return res.status(400).json({ error: 'Title is required' });
+  if (status === 'Done' && Array.isArray(subtasks) && subtasks.some(s => !s.done))
+    return res.status(400).json({ error: 'Finish all subtasks before marking this task Done.' });
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    // a new due date can't be in the past (an unchanged, already-late date is fine)
+    const [[existing]] = await conn.query('SELECT due_date FROM tasks WHERE id=? AND user_id=?', [taskId, userId]);
+    if (!existing) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Task not found' });
+    }
+    if (due && due < earliestAllowedDue() && due !== existing.due_date) {
+      await conn.rollback();
+      return res.status(400).json({ error: 'Due date must be today or later.' });
+    }
+
+    const [result] = await conn.query(
+      'UPDATE tasks SET title=?, due_date=?, remind_at=?, status=?, details=? WHERE id=? AND user_id=?',
+      [title.trim(), due || null, apiDateTimeToDb(remind), status || 'Not started', details || '', taskId, userId]
+    );
+    if (result.affectedRows === 0) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'Task not found' });
+    }
+
+    // Simplest sync strategy for a personal app: replace all subtasks on every save
+    await conn.query('DELETE FROM subtasks WHERE task_id = ?', [taskId]);
+    if (Array.isArray(subtasks)) {
+      for (let i = 0; i < subtasks.length; i++) {
+        await conn.query(
+          'INSERT INTO subtasks (task_id, title, done, sort_order) VALUES (?, ?, ?, ?)',
+          [taskId, subtasks[i].title, subtasks[i].done ? 1 : 0, i]
+        );
+      }
+    }
+    await conn.commit();
+    const full = await fetchTaskWithSubtasks(taskId, userId);
+    res.json(full);
+  } catch (err) {
+    await conn.rollback();
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update task' });
+  } finally {
+    conn.release();
+  }
+});
+
+// PATCH /api/tasks/:id/status — quick status-only update (used by the card's status dropdown)
+app.patch('/api/tasks/:id/status', async (req, res) => {
+  const userId = req.session.userId;
+  const taskId = Number(req.params.id);
+  const { status } = req.body;
+  try {
+    // a task can't be marked Done while it still has unfinished subtasks
+    if (status === 'Done') {
+      const [[{ open_count }]] = await pool.query(
+        'SELECT COUNT(*) AS open_count FROM subtasks s JOIN tasks t ON t.id = s.task_id WHERE s.task_id = ? AND t.user_id = ? AND s.done = 0',
+        [taskId, userId]
+      );
+      if (Number(open_count) > 0) return res.status(400).json({ error: 'Finish all subtasks before marking this task Done.' });
+    }
+    const [result] = await pool.query('UPDATE tasks SET status=? WHERE id=? AND user_id=?', [status, taskId, userId]);
+    if (result.affectedRows === 0) return res.status(404).json({ error: 'Task not found' });
+    const full = await fetchTaskWithSubtasks(taskId, userId);
+    res.json(full);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update status' });
+  }
+});
+
+// DELETE /api/tasks/:id — delete a task (subtasks cascade via FK)
+app.delete('/api/tasks/:id', async (req, res) => {
+  const userId = req.session.userId;
+  const taskId = Number(req.params.id);
+  try {
+    const [result] = await pool.query('DELETE FROM tasks WHERE id=? AND user_id=?', [taskId, userId]);
+    if (result.affectedRows === 0) return res.status(404).json({ error: 'Task not found' });
+    res.status(204).end();
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to delete task' });
+  }
+});
+
+// Health check
+app.get('/api/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.log(`Tendly server running at http://localhost:${PORT}`);
+});

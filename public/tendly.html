@@ -1,0 +1,1334 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
+<title>Tendly — Product Launch</title>
+<link rel="stylesheet" href="tendly.css">
+</head>
+<body>
+
+<div class="backdrop" id="backdrop"></div>
+
+<div class="shell">
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="logo" title="Tendly"></div>
+  </div>
+
+  <div class="main-wrap">
+    <!-- Main content -->
+    <div class="main">
+      <div class="topbar">
+        <div class="breadcrumb">
+          <b class="wordmark">Tendly</b><span class="sep">/</span><span class="proj">Product Launch</span>
+        </div>
+        <div class="tagline">Plan. Organize. Achieve.</div>
+        <div class="right-controls">
+          <div class="search-box">
+            <span>⌕</span>
+            <input id="searchInput" placeholder="Search tasks…">
+          </div>
+          <button class="btn-new" id="newTaskBtn">+ New task</button>
+          <button class="mobile-toggle" id="calToggle">📅 Calendar</button>
+
+          <!-- Notification bell -->
+          <div class="notif-wrap">
+            <button class="notif-btn" id="notifBtn" type="button" title="Due today" aria-label="Tasks due today">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+              <span class="notif-badge" id="notifBadge" style="display:none">0</span>
+            </button>
+            <div class="notif-panel" id="notifPanel">
+              <div class="np-head">
+                <h4>Due today</h4>
+                <span class="np-date" id="npDate"></span>
+              </div>
+              <div id="npList"></div>
+              <button class="np-enable" id="npEnable" type="button" style="display:none">🔔 Enable desktop alerts</button>
+            </div>
+          </div>
+
+          <div class="profile-wrap">
+            <button class="profile-btn" id="profileBtn" type="button" aria-expanded="false" aria-haspopup="true">
+              <span class="avatar" id="avatarInitial">Y</span>
+              <span class="profile-chev">▾</span>
+            </button>
+            <div class="profile-menu" id="profileMenu">
+              <div class="pm-user">
+                <span class="avatar pm-avatar" id="pmAvatar">Y</span>
+                <div class="pm-user-text">
+                  <div class="pm-name" id="pmName"></div>
+                  <div class="pm-email" id="pmEmail"></div>
+                </div>
+              </div>
+              <div class="pm-divider"></div>
+              <div class="pm-row" id="themeRow">
+                <span class="pm-label"><span class="pm-icon">🌙</span> Dark mode</span>
+                <button class="switch" id="themeToggle" type="button" role="switch" aria-checked="true" aria-label="Dark mode"></button>
+              </div>
+              <button class="pm-row pm-button" id="doneBtn" type="button">
+                <span class="pm-label"><span class="pm-icon">✅</span> Done tasks</span>
+                <span class="pm-count" id="doneCount">0</span>
+              </button>
+              <div class="pm-divider"></div>
+              <button class="pm-row pm-button" id="switchBtn" type="button">
+                <span class="pm-label"><span class="pm-icon">🔄</span> Switch account</span>
+              </button>
+              <button class="pm-row pm-button pm-danger" id="logoutBtn" type="button">
+                <span class="pm-label"><span class="pm-icon">🚪</span> Log out</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Board -->
+      <div class="section">
+        <div class="section-head" data-target="activeBody">
+          <span class="chev">▾</span>
+          <span class="bar"></span>
+          <h2>In progress</h2>
+          <span class="count" id="activeCount">0</span>
+        </div>
+        <div class="cards section-body" id="activeBody"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head" data-target="overviewBody">
+          <span class="chev">▾</span>
+          <span class="bar"></span>
+          <h2>Overview</h2>
+          <span class="count" id="overviewCount">0 total</span>
+        </div>
+        <div class="section-body" id="overviewBody">
+          <div class="overview-box">
+            <div class="donut-wrap">
+              <svg width="150" height="150" viewBox="0 0 150 150">
+                <circle cx="75" cy="75" r="60" fill="none" stroke="var(--border-soft)" stroke-width="16"></circle>
+                <g id="donutSegments"></g>
+              </svg>
+              <div class="donut-center">
+                <div class="pct" id="donutPct">0%</div>
+                <div class="lbl">Done</div>
+              </div>
+            </div>
+            <div class="legend" id="legendRows"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right calendar panel -->
+    <div class="right-panel" id="rightPanel">
+      <div class="cal-head">
+        <h3 id="calMonthLabel">July 2026</h3>
+        <div class="cal-nav">
+          <button id="calPrev">‹</button>
+          <button id="calNext">›</button>
+        </div>
+      </div>
+      <div class="cal-grid" id="calDow"></div>
+      <div class="cal-grid" id="calDays"></div>
+
+      <div class="agenda">
+        <h4 id="agendaDate">—</h4>
+        <div class="sub" id="agendaSub"></div>
+        <div id="agendaList"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Task modal (add + edit) -->
+<!-- Done tasks list -->
+<div class="modal-overlay" id="doneOverlay">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Done tasks</h3>
+      <button class="modal-delete" id="doneClose" type="button">✕ Close</button>
+    </div>
+    <div id="doneList"></div>
+  </div>
+</div>
+
+<!-- Due-today toast -->
+<div class="toast" id="dueToast" role="status"></div>
+<div class="toast notice" id="noticeToast" role="alert"></div>
+<div class="toast remind" id="remindToast" role="alert"></div>
+
+<!-- Sign in / create account -->
+<div class="auth-overlay open checking" id="authOverlay">
+  <div class="auth-card" role="dialog" aria-modal="true" aria-label="Sign in to Tendly">
+    <div class="auth-brand"><span class="wordmark">Tendly</span></div>
+    <div class="auth-tagline">Plan. Organize. Achieve.</div>
+
+    <div class="auth-tabs" role="tablist">
+      <button type="button" class="auth-tab active" data-mode="signin" role="tab" aria-selected="true">Sign in</button>
+      <button type="button" class="auth-tab" data-mode="register" role="tab" aria-selected="false">Create account</button>
+    </div>
+
+    <form id="authForm" novalidate>
+      <div class="field" id="authNameField" style="display:none">
+        <label for="authName">Name</label>
+        <input id="authName" type="text" autocomplete="name" maxlength="100" placeholder="Your name">
+      </div>
+      <div class="field">
+        <label for="authEmail">Email</label>
+        <input id="authEmail" type="email" autocomplete="email" maxlength="255" placeholder="you@example.com">
+      </div>
+      <div class="field">
+        <label for="authPassword">Password</label>
+        <input id="authPassword" type="password" autocomplete="current-password" maxlength="72" placeholder="Your password">
+        <div class="auth-hint" id="authHint"></div>
+      </div>
+      <div class="auth-msg" id="authMsg" role="alert" style="display:none"></div>
+      <button class="auth-submit" id="authSubmit" type="submit">Sign in</button>
+    </form>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalTitle">New task</h3>
+      <button class="modal-delete" id="modalDeleteBtn" style="display:none;">✕ Delete task</button>
+    </div>
+
+    <div class="field">
+      <label>Title</label>
+      <input id="f_title" placeholder="e.g. Prep launch email">
+    </div>
+
+    <div class="field-row">
+      <div class="field">
+        <label>Due date</label>
+        <input id="f_due" type="date">
+      </div>
+      <div class="field">
+        <label>Status</label>
+        <select id="f_status">
+          <option>Not started</option>
+          <option>Working on it</option>
+          <option>Stuck</option>
+          <option>Done</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="field remind-field">
+      <label>Remind me again</label>
+      <input type="hidden" id="f_remind">
+      <button type="button" class="remind-trigger" id="remindTrigger">
+        <span id="remindTriggerText">No reminder set</span>
+        <span class="remind-trigger-icon">🔔</span>
+      </button>
+
+      <div class="remind-picker" id="remindPicker">
+        <div class="rp-cal-head">
+          <button type="button" id="rpPrev">‹</button>
+          <span id="rpMonthLabel">July 2026</span>
+          <button type="button" id="rpNext">›</button>
+        </div>
+        <div class="cal-grid rp-grid" id="rpDow"></div>
+        <div class="cal-grid rp-grid" id="rpDays"></div>
+
+        <div class="rp-time-row">
+          <div class="rp-time-field">
+            <label>Hour</label>
+            <select id="rpHour"></select>
+          </div>
+          <span class="rp-colon">:</span>
+          <div class="rp-time-field">
+            <label>Min</label>
+            <select id="rpMinute"></select>
+          </div>
+          <div class="rp-ampm" id="rpAmpm">
+            <button type="button" class="rp-ampm-btn" data-val="AM">AM</button>
+            <button type="button" class="rp-ampm-btn" data-val="PM">PM</button>
+          </div>
+        </div>
+
+        <div class="rp-actions">
+          <button type="button" class="rp-clear" id="rpClear">Clear</button>
+          <button type="button" class="rp-done" id="rpDone">Done</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>Details</label>
+      <textarea id="f_details" rows="3" placeholder="Notes about this task…"></textarea>
+    </div>
+
+    <div class="field">
+      <label>Subtasks</label>
+      <div class="subtask-list" id="subtaskList"></div>
+      <div class="subtask-add">
+        <input id="f_subtaskInput" placeholder="Add a subtask and press Enter">
+        <button id="addSubtaskBtn" type="button">+</button>
+      </div>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn-cancel" id="cancelBtn">Cancel</button>
+      <button class="btn-save" id="saveBtn">Save task</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  // ---------- Constants ----------
+  const STATUS_HEX_VAR = {
+    'Done': '--green',
+    'Working on it': '--yellow',
+    'Stuck': '--red',
+    'Not started': '--gray'
+  };
+  function statusColor(status){
+    return getComputedStyle(document.documentElement).getPropertyValue(STATUS_HEX_VAR[status]).trim();
+  }
+  function statusClass(status){ return status.replace(/\s+/g,'-'); }
+
+  // ---------- API layer ----------
+  // Every mutation goes to the MySQL-backed server; `tasks` is a local cache
+  // that gets replaced/patched with whatever the server confirms was saved.
+  const API_BASE = '/api';
+
+  // Wraps fetch: if the server says we're signed out (401), show the sign-in screen.
+  async function apiFetch(url, opts){
+    const res = await fetch(url, opts);
+    if(res.status===401){
+      handleSignedOut('Your session has expired. Please sign in again.');
+      throw new Error('Please sign in');
+    }
+    return res;
+  }
+
+  async function apiGetTasks(){
+    const res = await apiFetch(`${API_BASE}/tasks`);
+    if(!res.ok) throw new Error('Failed to load tasks');
+    return res.json();
+  }
+  async function apiCreateTask(payload){
+    const res = await apiFetch(`${API_BASE}/tasks`, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+    });
+    if(!res.ok) throw new Error('Failed to create task');
+    return res.json();
+  }
+  async function apiUpdateTask(id, payload){
+    const res = await apiFetch(`${API_BASE}/tasks/${id}`, {
+      method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)
+    });
+    if(!res.ok) throw new Error('Failed to update task');
+    return res.json();
+  }
+  async function apiUpdateStatus(id, status){
+    const res = await apiFetch(`${API_BASE}/tasks/${id}/status`, {
+      method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status})
+    });
+    if(!res.ok) throw new Error('Failed to update status');
+    return res.json();
+  }
+  async function apiDeleteTask(id){
+    const res = await apiFetch(`${API_BASE}/tasks/${id}`, { method:'DELETE' });
+    if(!res.ok) throw new Error('Failed to delete task');
+  }
+
+  function showConnectionError(message){
+    if(authShown) return; // the sign-in screen handles its own errors
+    let banner = document.getElementById('connBanner');
+    if(!banner){
+      banner = document.createElement('div');
+      banner.id = 'connBanner';
+      banner.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#e0705f;color:#fff;'
+        + 'padding:10px 16px;font-size:13px;text-align:center;z-index:100;font-weight:600;';
+      document.body.prepend(banner);
+    }
+    banner.textContent = message;
+  }
+  function clearConnectionError(){
+    const banner = document.getElementById('connBanner');
+    if(banner) banner.remove();
+  }
+
+  // ---------- State ----------
+  let tasks = []; // populated from the server on load
+  let authShown = false; // true while the sign-in screen is visible
+
+  let searchTerm = '';
+  const now = new Date();
+  let calMonth = now.getMonth();
+  let calYear = now.getFullYear();
+  const todayISO = now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
+  let selectedDate = todayISO;
+
+  // Modal editing state
+  let editingId = null;       // null = creating new task
+  let editingOriginalDue = null; // due date the task had when the modal opened
+  let modalSubtasks = [];     // working copy of subtasks while modal is open
+
+  // ---------- Helpers ----------
+  function fmtDate(iso){
+    const d = new Date(iso+'T00:00:00');
+    const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return months[d.getMonth()]+' '+d.getDate();
+  }
+  function fmtDateTime(dtLocal){
+    if(!dtLocal) return '';
+    const d = new Date(dtLocal);
+    const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    let h = d.getHours(); const m = d.getMinutes();
+    const ampm = h>=12 ? 'PM':'AM';
+    h = h%12; if(h===0) h=12;
+    return months[d.getMonth()]+' '+d.getDate()+', '+h+':'+(m<10?'0':'')+m+' '+ampm;
+  }
+  function isLate(iso, status){
+    if(status==='Done') return false;
+    return iso < todayISO;
+  }
+  function escapeHtml(s){
+    return (s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function filteredTasks(){
+    if(!searchTerm) return tasks;
+    return tasks.filter(t=>t.title.toLowerCase().includes(searchTerm.toLowerCase()));
+  }
+  // A task can't be Done while it still has unfinished subtasks
+  const DONE_BLOCKED_MSG = 'Finish all subtasks before marking this task Done.';
+  function hasOpenSubtasks(subs){ return (subs||[]).some(s=>!s.done); }
+  let noticeTimer = null;
+  function showNotice(msg){
+    const el = document.getElementById('noticeToast');
+    el.textContent = '⚠️ ' + msg;
+    el.classList.add('show');
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(()=> el.classList.remove('show'), 4500);
+  }
+  // Temporary client-side id for a subtask row while it only exists in the modal's
+  // working copy — the server assigns the real id once the task is saved.
+  function tempSubId(){ return 'tmp'+Date.now()+Math.random().toString(36).slice(2,6); }
+
+  // ---------- Render: cards ----------
+  function renderBoard(){
+    const list = filteredTasks();
+    const active = list.filter(t=>t.status!=='Done');
+    const activeBody = document.getElementById('activeBody');
+    document.getElementById('activeCount').textContent = active.length;
+    activeBody.innerHTML = '';
+    if(active.length===0){
+      activeBody.innerHTML = '<div class="empty-note">Nothing in progress. Add a task to get started.</div>';
+    }
+    active.forEach(t=>{ activeBody.appendChild(taskCard(t)); });
+    renderOverview(list);
+  }
+
+  function taskCard(t){
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.dataset.id = t.id;
+    const late = isLate(t.due, t.status);
+    const subtotal = t.subtasks.length;
+    const subdone = t.subtasks.filter(s=>s.done).length;
+
+    let subtaskHtml = '';
+    if(subtotal>0){
+      const pct = Math.round((subdone/subtotal)*100);
+      subtaskHtml = `
+        <div class="subtask-progress">
+          <div class="st-track"><div class="st-fill" style="width:${pct}%"></div></div>
+          <div class="st-label">${subdone}/${subtotal} subtasks</div>
+        </div>`;
+    }
+
+    let detailsHtml = '';
+    if(t.details){
+      detailsHtml = `<div class="details-preview">${escapeHtml(t.details)}</div>`;
+    }
+
+    let remindHtml = '';
+    if(t.remind){
+      remindHtml = `<div class="remind">⏰ ${fmtDateTime(t.remind)}</div>`;
+    }
+
+    card.innerHTML = `
+      <div class="dot" style="background:${statusColor(t.status)}"></div>
+      <button class="card-del" data-id="${t.id}" title="Delete">✕</button>
+      <h3>${escapeHtml(t.title)}</h3>
+      ${detailsHtml}
+      <div class="meta-row">
+        <div class="due">${fmtDate(t.due)} ${late?'<span class="tag-late">LATE</span>':''}</div>
+        ${remindHtml}
+      </div>
+      ${subtaskHtml}
+      <select class="status-pill ${statusClass(t.status)}" data-id="${t.id}">
+        ${Object.keys(STATUS_HEX_VAR).map(s=>`<option value="${s}" ${s===t.status?'selected':''}>${s}</option>`).join('')}
+      </select>
+    `;
+    return card;
+  }
+
+  // ---------- Render: overview donut + legend ----------
+  function renderOverview(list){
+    const total = list.length;
+    document.getElementById('overviewCount').textContent = total + ' total';
+    const counts = {'Done':0,'Working on it':0,'Stuck':0,'Not started':0};
+    list.forEach(t=>counts[t.status]++);
+    const donePct = total ? Math.round((counts['Done']/total)*100) : 0;
+    document.getElementById('donutPct').textContent = donePct+'%';
+
+    const seg = document.getElementById('donutSegments');
+    seg.innerHTML = '';
+    const r = 60, cx=75, cy=75, circumference = 2*Math.PI*r;
+    let offset = 0;
+    const order = ['Done','Working on it','Stuck','Not started'];
+    order.forEach(key=>{
+      const count = counts[key];
+      if(!count || !total) return;
+      const frac = count/total;
+      const len = frac*circumference;
+      const circle = document.createElementNS('http://www.w3.org/2000/svg','circle');
+      circle.setAttribute('cx',cx); circle.setAttribute('cy',cy); circle.setAttribute('r',r);
+      circle.setAttribute('fill','none');
+      circle.setAttribute('stroke', statusColor(key));
+      circle.setAttribute('stroke-width','16');
+      circle.setAttribute('stroke-dasharray', `${len} ${circumference-len}`);
+      circle.setAttribute('stroke-dashoffset', -offset);
+      seg.appendChild(circle);
+      offset += len;
+    });
+
+    const legend = document.getElementById('legendRows');
+    legend.innerHTML = '';
+    order.forEach(key=>{
+      const count = counts[key];
+      const pct = total ? (count/total*100) : 0;
+      const row = document.createElement('div');
+      row.className='legend-row';
+      row.innerHTML = `
+        <span class="sq" style="background:${statusColor(key)}"></span>
+        <span class="lname">${key}</span>
+        <span class="track"><span class="fill" style="width:${pct}%;background:${statusColor(key)}"></span></span>
+        <span class="num">${count}</span>
+      `;
+      legend.appendChild(row);
+    });
+  }
+
+  // ---------- Calendar ----------
+  const DOW = ['M','T','W','T','F','S','S'];
+  const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  function pad(n){return n<10?'0'+n:''+n;}
+
+  function renderCalendar(){
+    document.getElementById('calMonthLabel').textContent = MONTH_NAMES[calMonth]+' '+calYear;
+    document.getElementById('calDow').innerHTML = DOW.map(d=>`<div class="cal-dow">${d}</div>`).join('');
+
+    const daysGrid = document.getElementById('calDays');
+    daysGrid.innerHTML = '';
+
+    const firstOfMonth = new Date(calYear, calMonth, 1);
+    let startOffset = firstOfMonth.getDay() - 1;
+    if(startOffset < 0) startOffset = 6;
+
+    const daysInMonth = new Date(calYear, calMonth+1, 0).getDate();
+    const daysInPrevMonth = new Date(calYear, calMonth, 0).getDate();
+
+    const cells = [];
+    for(let i=startOffset; i>0; i--){ cells.push({day: daysInPrevMonth-i+1, other:true}); }
+    for(let d=1; d<=daysInMonth; d++){ cells.push({day:d, other:false, iso: calYear+'-'+pad(calMonth+1)+'-'+pad(d)}); }
+    while(cells.length % 7 !== 0 || cells.length < 42){
+      const nextDay = cells.length - (startOffset+daysInMonth) + 1;
+      cells.push({day: nextDay, other:true});
+      if(cells.length>=42) break;
+    }
+
+    const list = filteredTasks();
+    const tasksByDate = {};
+    list.forEach(t=>{ (tasksByDate[t.due] = tasksByDate[t.due]||[]).push(t); });
+
+    cells.forEach(c=>{
+      const cell = document.createElement('div');
+      cell.className = 'cal-day' + (c.other?' other':'') + (c.iso===selectedDate?' selected':'');
+      let dotsHtml = '';
+      if(!c.other && tasksByDate[c.iso]){
+        dotsHtml = '<div class="dots">'+tasksByDate[c.iso].slice(0,3).map(t=>`<span style="background:${statusColor(t.status)}"></span>`).join('')+'</div>';
+      }
+      cell.innerHTML = `<span>${c.day}</span>${dotsHtml}`;
+      if(!c.other){
+        cell.addEventListener('click', ()=>{
+          selectedDate = c.iso;
+          renderCalendar();
+          renderAgenda();
+        });
+      }
+      daysGrid.appendChild(cell);
+    });
+  }
+
+  function renderAgenda(){
+    const d = new Date(selectedDate+'T00:00:00');
+    const weekday = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getDay()];
+    document.getElementById('agendaDate').textContent = weekday+', '+fmtDate(selectedDate);
+    const list = filteredTasks().filter(t=>t.due===selectedDate);
+    const agendaList = document.getElementById('agendaList');
+    document.getElementById('agendaSub').textContent = list.length ? list.length+' task'+(list.length>1?'s':'')+' due' : 'Nothing scheduled';
+    agendaList.innerHTML = '';
+    list.forEach(t=>{
+      const item = document.createElement('div');
+      item.className='agenda-item';
+      item.dataset.id = t.id;
+      item.innerHTML = `<div class="ai-title">${escapeHtml(t.title)}</div><div class="ai-status" style="color:${statusColor(t.status)}">${t.status}</div>`;
+      item.addEventListener('click', ()=> openModal(t.id));
+      agendaList.appendChild(item);
+    });
+  }
+
+  // ---------- Modal: open / populate ----------
+  const overlay = document.getElementById('modalOverlay');
+
+  function renderSubtaskList(){
+    const box = document.getElementById('subtaskList');
+    box.innerHTML = '';
+    modalSubtasks.forEach(s=>{
+      const row = document.createElement('div');
+      row.className = 'subtask-row';
+      row.innerHTML = `
+        <input type="checkbox" ${s.done?'checked':''} data-subid="${s.id}">
+        <span class="st-text ${s.done?'done':''}">${escapeHtml(s.title)}</span>
+        <button class="st-del" data-subid="${s.id}" type="button">✕</button>
+      `;
+      box.appendChild(row);
+    });
+  }
+
+  // ---------- Reminder date/time picker ----------
+  const RP_DOW = ['M','T','W','T','F','S','S'];
+  const RP_MONTH_NAMES = MONTH_NAMES; // reuse the same month name list as the main calendar
+  let rpCalMonth = calMonth;
+  let rpCalYear = calYear;
+  let rpSelectedDate = null; // 'YYYY-MM-DD' or null
+  let rpHour = 9;            // 1-12
+  let rpMinute = 0;          // 0,5,10...55
+  let rpAmpm = 'AM';
+
+  function populateRpTimeSelects(){
+    const hourSel = document.getElementById('rpHour');
+    hourSel.innerHTML = Array.from({length:12}, (_,i)=>i+1)
+      .map(h=>`<option value="${h}">${h}</option>`).join('');
+    const minSel = document.getElementById('rpMinute');
+    minSel.innerHTML = Array.from({length:12}, (_,i)=>i*5)
+      .map(m=>`<option value="${m}">${pad(m)}</option>`).join('');
+  }
+  populateRpTimeSelects();
+
+  function renderRpCalendar(){
+    document.getElementById('rpMonthLabel').textContent = RP_MONTH_NAMES[rpCalMonth]+' '+rpCalYear;
+    document.getElementById('rpDow').innerHTML = RP_DOW.map(d=>`<div class="cal-dow">${d}</div>`).join('');
+
+    const grid = document.getElementById('rpDays');
+    grid.innerHTML = '';
+
+    const firstOfMonth = new Date(rpCalYear, rpCalMonth, 1);
+    let startOffset = firstOfMonth.getDay() - 1;
+    if(startOffset < 0) startOffset = 6;
+    const daysInMonth = new Date(rpCalYear, rpCalMonth+1, 0).getDate();
+    const daysInPrevMonth = new Date(rpCalYear, rpCalMonth, 0).getDate();
+
+    const cells = [];
+    for(let i=startOffset; i>0; i--){ cells.push({day: daysInPrevMonth-i+1, other:true}); }
+    for(let d=1; d<=daysInMonth; d++){ cells.push({day:d, other:false, iso: rpCalYear+'-'+pad(rpCalMonth+1)+'-'+pad(d)}); }
+    while(cells.length % 7 !== 0 || cells.length < 42){
+      const nextDay = cells.length - (startOffset+daysInMonth) + 1;
+      cells.push({day: nextDay, other:true});
+      if(cells.length>=42) break;
+    }
+
+    cells.forEach(c=>{
+      const cell = document.createElement('div');
+      cell.className = 'cal-day' + (c.other?' other':'') + (c.iso===rpSelectedDate?' selected':'');
+      cell.textContent = c.day;
+      if(!c.other){
+        cell.addEventListener('click', ()=>{
+          rpSelectedDate = c.iso;
+          renderRpCalendar();
+        });
+      }
+      grid.appendChild(cell);
+    });
+  }
+
+  function setRpAmpm(val){
+    rpAmpm = val;
+    document.querySelectorAll('.rp-ampm-btn').forEach(b=>{
+      b.classList.toggle('active', b.dataset.val===val);
+    });
+  }
+
+  // Read the hidden #f_remind value and sync both the trigger button text
+  // and the picker's internal state (so reopening shows what was actually saved).
+  function syncRemindDisplay(){
+    const raw = document.getElementById('f_remind').value;
+    const triggerText = document.getElementById('remindTriggerText');
+    if(!raw){
+      triggerText.textContent = 'No reminder set';
+      triggerText.classList.remove('set');
+      rpSelectedDate = null;
+      rpHour = 9; rpMinute = 0; setRpAmpm('AM');
+      rpCalMonth = calMonth; rpCalYear = calYear;
+    } else {
+      triggerText.textContent = '⏰ ' + fmtDateTime(raw);
+      triggerText.classList.add('set');
+      const [datePart, timePart] = raw.split('T');
+      rpSelectedDate = datePart;
+      const [y,m] = datePart.split('-').map(Number);
+      rpCalYear = y; rpCalMonth = m-1;
+      let [h,min] = timePart.split(':').map(Number);
+      rpAmpm = h>=12 ? 'PM' : 'AM';
+      h = h%12; if(h===0) h=12;
+      rpHour = h; rpMinute = Math.round(min/5)*5;
+      setRpAmpm(rpAmpm);
+    }
+    document.getElementById('rpHour').value = rpHour;
+    document.getElementById('rpMinute').value = rpMinute;
+    renderRpCalendar();
+  }
+
+  const remindPicker = document.getElementById('remindPicker');
+  document.getElementById('remindTrigger').addEventListener('click', (e)=>{
+    e.stopPropagation();
+    remindPicker.classList.toggle('open');
+  });
+  // Close the popover when clicking anywhere outside it
+  document.addEventListener('click', (e)=>{
+    if(!e.target.closest('.remind-field')){
+      remindPicker.classList.remove('open');
+    }
+  });
+  document.getElementById('rpPrev').addEventListener('click', ()=>{
+    rpCalMonth--; if(rpCalMonth<0){rpCalMonth=11; rpCalYear--;}
+    renderRpCalendar();
+  });
+  document.getElementById('rpNext').addEventListener('click', ()=>{
+    rpCalMonth++; if(rpCalMonth>11){rpCalMonth=0; rpCalYear++;}
+    renderRpCalendar();
+  });
+  document.getElementById('rpHour').addEventListener('change', (e)=>{ rpHour = Number(e.target.value); });
+  document.getElementById('rpMinute').addEventListener('change', (e)=>{ rpMinute = Number(e.target.value); });
+  document.getElementById('rpAmpm').addEventListener('click', (e)=>{
+    if(e.target.matches('.rp-ampm-btn')) setRpAmpm(e.target.dataset.val);
+  });
+  document.getElementById('rpClear').addEventListener('click', ()=>{
+    document.getElementById('f_remind').value = '';
+    syncRemindDisplay();
+    remindPicker.classList.remove('open');
+  });
+  document.getElementById('rpDone').addEventListener('click', ()=>{
+    const dateForReminder = rpSelectedDate || todayISO; // default to today if no day was picked
+    let hour24 = rpHour % 12;
+    if(rpAmpm==='PM') hour24 += 12;
+    const value = dateForReminder + 'T' + pad(hour24) + ':' + pad(rpMinute);
+    document.getElementById('f_remind').value = value;
+    syncRemindDisplay();
+    remindPicker.classList.remove('open');
+  });
+
+  function openModal(taskId){
+    editingId = taskId || null;
+    const isEdit = !!editingId;
+    document.getElementById('modalTitle').textContent = isEdit ? 'Edit task' : 'New task';
+    document.getElementById('modalDeleteBtn').style.display = isEdit ? '' : 'none';
+
+    if(isEdit){
+      const t = tasks.find(x=>x.id===editingId);
+      document.getElementById('f_title').value = t.title;
+      document.getElementById('f_due').value = t.due;
+      editingOriginalDue = t.due;
+      document.getElementById('f_status').value = t.status;
+      document.getElementById('f_remind').value = t.remind || '';
+      document.getElementById('f_details').value = t.details || '';
+      modalSubtasks = t.subtasks.map(s=>({...s}));
+    } else {
+      document.getElementById('f_title').value = '';
+      document.getElementById('f_due').value = todayISO;
+      editingOriginalDue = null;
+      document.getElementById('f_status').value = 'Not started';
+      document.getElementById('f_remind').value = '';
+      document.getElementById('f_details').value = '';
+      modalSubtasks = [];
+    }
+    document.getElementById('f_due').min = todayISO; // greys out past days in the date picker
+    renderSubtaskList();
+    syncRemindDisplay();
+    document.getElementById('remindPicker').classList.remove('open');
+    overlay.classList.add('open');
+    document.getElementById('f_title').focus();
+  }
+  function closeModal(){ overlay.classList.remove('open'); editingId = null; }
+
+  document.getElementById('newTaskBtn').addEventListener('click', ()=> openModal(null));
+  document.getElementById('cancelBtn').addEventListener('click', closeModal);
+  overlay.addEventListener('click', (e)=>{ if(e.target===overlay) closeModal(); });
+
+  document.getElementById('saveBtn').addEventListener('click', async ()=>{
+    const title = document.getElementById('f_title').value.trim();
+    if(!title){ document.getElementById('f_title').focus(); return; }
+    const due = document.getElementById('f_due').value || todayISO;
+    const status = document.getElementById('f_status').value;
+    const remind = document.getElementById('f_remind').value;
+    const details = document.getElementById('f_details').value.trim();
+    if(status==='Done' && hasOpenSubtasks(modalSubtasks)){ showNotice(DONE_BLOCKED_MSG); return; }
+    // new due dates can't be in the past (an already-late task can still be edited if its date is unchanged)
+    if(due < todayISO && (!editingId || due !== editingOriginalDue)){
+      showNotice('Due date must be today or later.');
+      document.getElementById('f_due').focus();
+      return;
+    }
+    const payload = {
+      title, due, status, remind, details,
+      subtasks: modalSubtasks.map(s=>({title:s.title, done:s.done}))
+    };
+
+    const saveBtn = document.getElementById('saveBtn');
+    saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
+    try{
+      if(editingId){
+        const updated = await apiUpdateTask(editingId, payload);
+        const idx = tasks.findIndex(t=>t.id===editingId);
+        if(idx>-1) tasks[idx] = updated;
+      } else {
+        const created = await apiCreateTask(payload);
+        tasks.push(created);
+      }
+      clearConnectionError();
+      closeModal();
+      render();
+      checkReminders(); // a reminder set for "now" or earlier fires right away
+    } catch(err){
+      showConnectionError('Could not save — is the Tendly server running? (' + err.message + ')');
+    } finally {
+      saveBtn.disabled = false; saveBtn.textContent = 'Save task';
+    }
+  });
+
+  document.getElementById('modalDeleteBtn').addEventListener('click', async ()=>{
+    if(!editingId) return;
+    try{
+      await apiDeleteTask(editingId);
+      tasks = tasks.filter(t=>t.id!==editingId);
+      clearConnectionError();
+      closeModal();
+      render();
+    } catch(err){
+      showConnectionError('Could not delete — is the Tendly server running? (' + err.message + ')');
+    }
+  });
+
+  // Subtasks inside modal
+  function addSubtaskFromInput(){
+    const input = document.getElementById('f_subtaskInput');
+    const val = input.value.trim();
+    if(!val) return;
+    modalSubtasks.push({id:tempSubId(), title:val, done:false});
+    input.value = '';
+    renderSubtaskList();
+  }
+  document.getElementById('addSubtaskBtn').addEventListener('click', addSubtaskFromInput);
+  document.getElementById('f_subtaskInput').addEventListener('keydown', (e)=>{
+    if(e.key==='Enter'){ e.preventDefault(); addSubtaskFromInput(); }
+  });
+  document.getElementById('subtaskList').addEventListener('click', (e)=>{
+    if(e.target.matches('.st-del')){
+      const id = e.target.dataset.subid;
+      modalSubtasks = modalSubtasks.filter(s=>s.id!==id);
+      renderSubtaskList();
+    }
+  });
+  document.getElementById('subtaskList').addEventListener('change', (e)=>{
+    if(e.target.matches('input[type=checkbox]')){
+      const id = e.target.dataset.subid;
+      const s = modalSubtasks.find(s=>s.id===id);
+      if(s){ s.done = e.target.checked; renderSubtaskList(); }
+    }
+  });
+
+  // ---------- Global events ----------
+  document.getElementById('searchInput').addEventListener('input', (e)=>{
+    searchTerm = e.target.value;
+    render();
+  });
+
+  document.body.addEventListener('click', async (e)=>{
+    // delete a task from its card
+    if(e.target.matches('.card-del')){
+      e.stopPropagation();
+      const id = Number(e.target.dataset.id);
+      try{
+        await apiDeleteTask(id);
+        tasks = tasks.filter(t=>t.id!==id);
+        clearConnectionError();
+        render();
+      } catch(err){
+        showConnectionError('Could not delete — is the Tendly server running? (' + err.message + ')');
+      }
+      return;
+    }
+    // open a card for editing (but not when clicking the status select)
+    const card = e.target.closest('.card');
+    if(card && !e.target.matches('select.status-pill')){
+      openModal(Number(card.dataset.id));
+      return;
+    }
+    // collapse/expand sections
+    const head = e.target.closest('.section-head');
+    if(head){
+      const targetId = head.dataset.target;
+      const body = document.getElementById(targetId);
+      head.classList.toggle('collapsed');
+      body.classList.toggle('collapsed');
+    }
+  });
+
+  document.body.addEventListener('change', async (e)=>{
+    if(e.target.matches('select.status-pill')){
+      const id = Number(e.target.dataset.id);
+      const newStatus = e.target.value;
+      const t = tasks.find(t=>t.id===id);
+      const prevStatus = t ? t.status : null;
+      if(t && newStatus==='Done' && hasOpenSubtasks(t.subtasks)){
+        showNotice(DONE_BLOCKED_MSG);
+        render(); // snap the dropdown back to its old status
+        return;
+      }
+      if(t){ t.status = newStatus; render(); } // optimistic update
+      try{
+        await apiUpdateStatus(id, newStatus);
+        clearConnectionError();
+      } catch(err){
+        if(t) t.status = prevStatus; // roll back on failure
+        render();
+        showConnectionError('Could not update status — is the Tendly server running? (' + err.message + ')');
+      }
+    }
+  });
+
+  // ---------- Profile menu (collapsible): dark mode + done tasks ----------
+  const profileBtn = document.getElementById('profileBtn');
+  const profileMenu = document.getElementById('profileMenu');
+  const notifBtn = document.getElementById('notifBtn');
+  const notifPanel = document.getElementById('notifPanel');
+
+  function setProfileOpen(open){
+    profileMenu.classList.toggle('open', open);
+    profileBtn.classList.toggle('open', open);
+    profileBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  profileBtn.addEventListener('click', (e)=>{
+    e.stopPropagation();
+    notifPanel.classList.remove('open');
+    setProfileOpen(!profileMenu.classList.contains('open'));
+  });
+  // Clicking anywhere else collapses the menu / closes the bell panel
+  document.addEventListener('click', (e)=>{
+    if(!e.target.closest('.profile-wrap')) setProfileOpen(false);
+    if(!e.target.closest('.notif-wrap')) notifPanel.classList.remove('open');
+  });
+
+  // Theme toggle (a switch inside the profile menu)
+  const themeBtn = document.getElementById('themeToggle');
+  function applyTheme(theme){
+    document.documentElement.setAttribute('data-theme', theme);
+    themeBtn.setAttribute('aria-checked', theme==='dark' ? 'true' : 'false');
+    document.querySelector('#themeRow .pm-icon').textContent = theme==='dark' ? '🌙' : '☀️';
+    render(); // status colors are read from CSS vars, so re-render after a theme swap
+  }
+  document.getElementById('themeRow').addEventListener('click', ()=>{
+    const current = document.documentElement.getAttribute('data-theme');
+    applyTheme(current==='dark' ? 'light' : 'dark');
+  });
+
+  // ---------- Done tasks list ----------
+  const doneOverlay = document.getElementById('doneOverlay');
+
+  function renderDoneList(){
+    const done = tasks.filter(t=>t.status==='Done');
+    document.getElementById('doneCount').textContent = done.length;
+    const box = document.getElementById('doneList');
+    box.innerHTML = '';
+    if(!done.length){
+      box.innerHTML = '<div class="empty-note">No completed tasks yet.</div>';
+      return;
+    }
+    done.forEach(t=>{
+      const row = document.createElement('div');
+      row.className = 'done-item';
+      row.dataset.id = t.id;
+      row.innerHTML = `
+        <div class="done-main">
+          <div class="ai-title">${escapeHtml(t.title)}</div>
+          <div class="done-meta">${t.due ? 'Due '+fmtDate(t.due) : 'No due date'}</div>
+        </div>
+        <button class="done-reopen" data-id="${t.id}" type="button">↩ Reopen</button>`;
+      box.appendChild(row);
+    });
+  }
+
+  document.getElementById('doneBtn').addEventListener('click', ()=>{
+    setProfileOpen(false);
+    renderDoneList();
+    doneOverlay.classList.add('open');
+  });
+  document.getElementById('doneClose').addEventListener('click', ()=> doneOverlay.classList.remove('open'));
+  doneOverlay.addEventListener('click', (e)=>{ if(e.target===doneOverlay) doneOverlay.classList.remove('open'); });
+
+  document.getElementById('doneList').addEventListener('click', async (e)=>{
+    const reopen = e.target.closest('.done-reopen');
+    if(reopen){
+      const id = Number(reopen.dataset.id);
+      const t = tasks.find(x=>x.id===id);
+      if(!t) return;
+      const prev = t.status;
+      t.status = 'Not started'; render(); // optimistic
+      try{
+        await apiUpdateStatus(id, 'Not started');
+        clearConnectionError();
+      } catch(err){
+        t.status = prev; render();
+        showConnectionError('Could not reopen task — is the Tendly server running? (' + err.message + ')');
+      }
+      return;
+    }
+    const row = e.target.closest('.done-item');
+    if(row){
+      doneOverlay.classList.remove('open');
+      openModal(Number(row.dataset.id));
+    }
+  });
+
+  // ---------- Due-today notifications ----------
+  const dueToast = document.getElementById('dueToast');
+  let toastTimer = null;
+  let desktopNotified = false; // desktop alert fires once per page load
+
+  function dueTodayTasks(){
+    return tasks.filter(t=>t.due===todayISO && t.status!=='Done');
+  }
+
+  function renderNotifications(){
+    const due = dueTodayTasks();
+    const badge = document.getElementById('notifBadge');
+    badge.textContent = due.length;
+    badge.style.display = due.length ? '' : 'none';
+    notifBtn.classList.toggle('has-due', due.length>0);
+    document.getElementById('npDate').textContent = fmtDate(todayISO);
+
+    const list = document.getElementById('npList');
+    list.innerHTML = '';
+    if(!due.length){
+      list.innerHTML = '<div class="np-empty">Nothing due today 🎉</div>';
+    }
+    due.forEach(t=>{
+      const item = document.createElement('div');
+      item.className = 'np-item';
+      item.innerHTML = `
+        <span class="np-dot" style="background:${statusColor(t.status)}"></span>
+        <div class="np-text">
+          <div class="np-title">${escapeHtml(t.title)}</div>
+          <div class="np-status" style="color:${statusColor(t.status)}">${t.status}</div>
+        </div>`;
+      item.addEventListener('click', ()=>{ notifPanel.classList.remove('open'); openModal(t.id); });
+      list.appendChild(item);
+    });
+
+    // Offer desktop alerts only if the browser supports them and hasn't been asked yet
+    const enableBtn = document.getElementById('npEnable');
+    enableBtn.style.display = ('Notification' in window && Notification.permission==='default') ? '' : 'none';
+  }
+
+  notifBtn.addEventListener('click', (e)=>{
+    e.stopPropagation();
+    setProfileOpen(false);
+    notifPanel.classList.toggle('open');
+  });
+
+  function showDueToast(count){
+    dueToast.textContent = '🔔 You have ' + count + ' task' + (count>1?'s':'') + ' due today — tap to view';
+    dueToast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=> dueToast.classList.remove('show'), 9000);
+  }
+  dueToast.addEventListener('click', (e)=>{
+    e.stopPropagation();
+    dueToast.classList.remove('show');
+    notifPanel.classList.add('open');
+  });
+
+  function fireDesktopNotification(){
+    if(desktopNotified) return;
+    if(!('Notification' in window) || Notification.permission!=='granted') return;
+    const due = dueTodayTasks();
+    if(!due.length) return;
+    desktopNotified = true;
+    const body = due.slice(0,4).map(t=>'• '+t.title).join('\n') + (due.length>4 ? '\n…and '+(due.length-4)+' more' : '');
+    try{ new Notification('Tendly — '+due.length+' due today', { body }); }catch(e){ /* some browsers block this */ }
+  }
+
+  document.getElementById('npEnable').addEventListener('click', async ()=>{
+    try{
+      const result = await Notification.requestPermission();
+      if(result==='granted') fireDesktopNotification();
+    }catch(e){}
+    renderNotifications();
+  });
+
+  function announceDueToday(){
+    const n = dueTodayTasks().length;
+    if(n){ showDueToast(n); fireDesktopNotification(); }
+  }
+
+  // ---------- Reminders: fire when a task's "Remind me again" time arrives ----------
+  // Works while Tendly is open in a browser tab (a background tab is fine).
+  const REMIND_STORE = 'tendly.firedReminders';
+  const REMIND_WINDOW_MS = 3*24*60*60*1000; // reminders older than 3 days are skipped silently
+  let remindToastTimer = null;
+
+  function loadFiredReminders(){
+    try{ return JSON.parse(localStorage.getItem(REMIND_STORE) || '{}'); }catch(e){ return {}; }
+  }
+  function saveFiredReminders(map){
+    try{ localStorage.setItem(REMIND_STORE, JSON.stringify(map)); }catch(e){ /* storage blocked */ }
+  }
+  // The key includes the reminder time, so changing a task's reminder re-arms it
+  function reminderKey(t){ return (currentUser ? currentUser.id : 0)+':'+t.id+':'+t.remind; }
+
+  function checkReminders(){
+    if(!currentUser) return;
+    const nowMs = Date.now();
+    const fired = loadFiredReminders();
+    const due = [];
+    let changed = false;
+    tasks.forEach(t=>{
+      if(!t.remind) return;
+      const key = reminderKey(t);
+      if(fired[key]) return;
+      const at = new Date(t.remind).getTime(); // 'YYYY-MM-DDTHH:MM' is read as local time
+      if(isNaN(at) || at > nowMs) return;      // not time yet
+      fired[key] = nowMs; changed = true;       // remember it so it only fires once
+      if(t.status==='Done') return;             // finished tasks don't need a reminder
+      if(nowMs - at <= REMIND_WINDOW_MS) due.push(t);
+    });
+    if(changed) saveFiredReminders(fired);
+    if(due.length) announceReminders(due);
+  }
+
+  function announceReminders(list){
+    const el = document.getElementById('remindToast');
+    el.textContent = list.length===1
+      ? '⏰ Reminder: ' + list[0].title
+      : '⏰ ' + list.length + ' task reminders: ' + list.slice(0,2).map(t=>t.title).join(', ') + (list.length>2 ? '…' : '');
+    el.dataset.id = list.length===1 ? list[0].id : '';
+    el.classList.add('show');
+    clearTimeout(remindToastTimer);
+    remindToastTimer = setTimeout(()=> el.classList.remove('show'), 15000);
+
+    if('Notification' in window && Notification.permission==='granted'){
+      const body = list.slice(0,4).map(t=>'• '+t.title).join('\n') + (list.length>4 ? '\n…and '+(list.length-4)+' more' : '');
+      try{ new Notification('Tendly — reminder', { body, tag:'tendly-reminder' }); }catch(e){ /* some browsers block this */ }
+    }
+  }
+  document.getElementById('remindToast').addEventListener('click', (e)=>{
+    e.stopPropagation();
+    const el = e.currentTarget;
+    el.classList.remove('show');
+    const id = Number(el.dataset.id);
+    if(id) openModal(id);
+  });
+
+  setInterval(checkReminders, 30000);                       // check twice a minute
+  document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) checkReminders(); });
+
+  // Mobile calendar drawer
+  const rightPanel = document.getElementById('rightPanel');
+  const backdrop = document.getElementById('backdrop');
+  document.getElementById('calToggle').addEventListener('click', ()=>{
+    rightPanel.classList.add('open');
+    backdrop.classList.add('open');
+  });
+  backdrop.addEventListener('click', ()=>{
+    rightPanel.classList.remove('open');
+    backdrop.classList.remove('open');
+  });
+
+  // Calendar nav
+  document.getElementById('calPrev').addEventListener('click', ()=>{
+    calMonth--; if(calMonth<0){calMonth=11; calYear--;}
+    renderCalendar();
+  });
+  document.getElementById('calNext').addEventListener('click', ()=>{
+    calMonth++; if(calMonth>11){calMonth=0; calYear++;}
+    renderCalendar();
+  });
+
+  // ---------- Master render ----------
+  function render(){
+    renderBoard();
+    renderCalendar();
+    renderAgenda();
+    renderNotifications();
+    renderDoneList();
+  }
+
+  // ---------- Accounts: sign in / create account / log out ----------
+  let currentUser = null;
+  let authMode = 'signin'; // 'signin' | 'register'
+  const authOverlay = document.getElementById('authOverlay');
+  const authForm = document.getElementById('authForm');
+  const authSubmit = document.getElementById('authSubmit');
+
+  function setAuthMessage(msg, isError){
+    const el = document.getElementById('authMsg');
+    el.textContent = msg || '';
+    el.classList.toggle('info', !isError);
+    el.style.display = msg ? '' : 'none';
+  }
+
+  function setAuthMode(mode){
+    authMode = mode;
+    const reg = mode==='register';
+    document.querySelectorAll('.auth-tab').forEach(b=>{
+      const on = b.dataset.mode===mode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.getElementById('authNameField').style.display = reg ? '' : 'none';
+    document.getElementById('authPassword').setAttribute('autocomplete', reg ? 'new-password' : 'current-password');
+    document.getElementById('authHint').textContent = reg ? 'Use at least 8 characters.' : '';
+    authSubmit.textContent = reg ? 'Create account' : 'Sign in';
+    setAuthMessage('');
+  }
+  document.querySelectorAll('.auth-tab').forEach(b=>{
+    b.addEventListener('click', ()=> setAuthMode(b.dataset.mode));
+  });
+
+  function showAuth(mode, infoMsg){
+    authShown = true;
+    setProfileOpen(false);
+    notifPanel.classList.remove('open');
+    overlay.classList.remove('open');
+    doneOverlay.classList.remove('open');
+    rightPanel.classList.remove('open');
+    backdrop.classList.remove('open');
+    authOverlay.classList.remove('checking');
+    authOverlay.classList.add('open');
+    setAuthMode(mode || 'signin');
+    if(infoMsg) setAuthMessage(infoMsg, false);
+    document.getElementById('authPassword').value = '';
+    document.getElementById(authMode==='register' ? 'authName' : 'authEmail').focus();
+  }
+  function hideAuth(){
+    authShown = false;
+    authOverlay.classList.remove('open', 'checking');
+  }
+
+  function applyUser(user){
+    currentUser = user;
+    const initial = ((user.name || user.email || '?').trim().charAt(0) || '?').toUpperCase();
+    document.getElementById('avatarInitial').textContent = initial;
+    document.getElementById('pmAvatar').textContent = initial;
+    document.getElementById('pmName').textContent = user.name || '';
+    document.getElementById('pmEmail').textContent = user.email || '';
+  }
+
+  // Clears everything belonging to the previous user and shows the sign-in screen
+  function handleSignedOut(msg, mode){
+    currentUser = null;
+    tasks = [];
+    searchTerm = '';
+    document.getElementById('searchInput').value = '';
+    selectedDate = todayISO;
+    closeModal();
+    dueToast.classList.remove('show');
+    desktopNotified = false;
+    clearConnectionError();
+    render();
+    showAuth(mode || 'signin', msg);
+  }
+
+  async function signOut(msg){
+    try{ await fetch(`${API_BASE}/auth/logout`, { method:'POST' }); }catch(e){ /* still show sign-in */ }
+    handleSignedOut(msg);
+  }
+  document.getElementById('logoutBtn').addEventListener('click', ()=> signOut());
+  document.getElementById('switchBtn').addEventListener('click', ()=> signOut('Sign in to another account.'));
+
+  authForm.addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const reg = authMode==='register';
+    const name = document.getElementById('authName').value.trim();
+    const email = document.getElementById('authEmail').value.trim();
+    const password = document.getElementById('authPassword').value;
+
+    if(reg && !name){ setAuthMessage('Please enter your name.', true); return; }
+    if(!email || !password){ setAuthMessage('Enter your email and password.', true); return; }
+    if(reg && password.length<8){ setAuthMessage('Password must be at least 8 characters.', true); return; }
+
+    authSubmit.disabled = true;
+    authSubmit.textContent = reg ? 'Creating account…' : 'Signing in…';
+    setAuthMessage('');
+    try{
+      const res = await fetch(`${API_BASE}/auth/${reg ? 'register' : 'login'}`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(reg ? {name, email, password} : {email, password})
+      });
+      const data = await res.json().catch(()=>({}));
+      if(!res.ok){ setAuthMessage(data.error || 'Something went wrong. Please try again.', true); return; }
+      applyUser(data.user);
+      hideAuth();
+      authForm.reset();
+      await init();
+    } catch(err){
+      setAuthMessage('Could not reach the server. Please try again.', true);
+    } finally {
+      authSubmit.disabled = false;
+      authSubmit.textContent = authMode==='register' ? 'Create account' : 'Sign in';
+    }
+  });
+
+  // Decide what to show on page load: the app (signed in) or the sign-in screen
+  async function bootstrap(){
+    let user = null;
+    try{
+      const res = await fetch(`${API_BASE}/auth/me`);
+      if(res.ok){ user = (await res.json()).user; }
+      else if(res.status!==401){ throw new Error('Server error ('+res.status+')'); }
+    } catch(err){
+      showConnectionError('Could not reach the Tendly server — start it with "npm start" and make sure MySQL is running. (' + err.message + ')');
+      return;
+    }
+    if(!user){ render(); showAuth('signin'); return; }
+    applyUser(user);
+    hideAuth();
+    init();
+  }
+
+  // ---------- Init: load tasks from the MySQL-backed API ----------
+  async function init(){
+    let loaded = false;
+    try{
+      tasks = await apiGetTasks();
+      clearConnectionError();
+      loaded = true;
+    } catch(err){
+      tasks = [];
+      showConnectionError('Could not reach the Tendly server — start it with "npm start" and make sure MySQL is running. (' + err.message + ')');
+    }
+    render();
+    if(loaded) announceDueToday(); // toast + (if allowed) desktop notification
+    if(loaded) checkReminders();   // any reminder whose time has already arrived
+  }
+  bootstrap();
+})();
+</script>
+</body>
+</html>
