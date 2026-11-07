@@ -824,3 +824,5 @@ html[data-theme="light"] .auth-overlay{
 .brand-icon{width:28px; height:28px; border-radius:7px; object-fit:cover; flex-shrink:0;}
 /* Logo lives in the top bar and the browser tab, not the sidebar */
 .sidebar .logo{display:none;}
+/* Overview bars: the coloured fill is a <span>, which ignores width unless it is a block */
+.legend-row .fill{display:block;}
