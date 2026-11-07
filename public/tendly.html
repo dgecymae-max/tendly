@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
-<title>Tendly</title>
+<title>Tendly — Product Launch</title>
 <link rel="icon" type="image/png" href="/tendly-icon.png?v=2">
 <link rel="apple-touch-icon" href="/tendly-icon.png?v=2">
 <link rel="stylesheet" href="tendly.css">
@@ -23,8 +23,8 @@
     <div class="main">
       <div class="topbar">
         <div class="breadcrumb">
-          <img class="brand-icon" src="tendly-icon.png" alt="logo">
-          <b class="wordmark">Tendly</b>
+          <img class="brand-icon" src="tendly-icon.png" alt="">
+          <b class="wordmark">Tendly</b><span class="sep"></span>
         </div>
         <div class="tagline">Plan. Organize. Achieve.</div>
         <div class="right-controls">
@@ -78,9 +78,6 @@
                 <span class="pm-count pm-count-trash" id="trashCount">0</span>
               </button>
               <div class="pm-divider"></div>
-              <button class="pm-row pm-button" id="switchBtn" type="button">
-                <span class="pm-label"><span class="pm-icon">🔄</span> Switch account</span>
-              </button>
               <button class="pm-row pm-button pm-danger" id="logoutBtn" type="button">
                 <span class="pm-label"><span class="pm-icon">🚪</span> Log out</span>
               </button>
@@ -1462,8 +1459,16 @@
     try{ await fetch(`${API_BASE}/auth/logout`, { method:'POST' }); }catch(e){ /* still show sign-in */ }
     handleSignedOut(msg);
   }
-  document.getElementById('logoutBtn').addEventListener('click', ()=> signOut());
-  document.getElementById('switchBtn').addEventListener('click', ()=> signOut('Sign in to another account.'));
+  document.getElementById('logoutBtn').addEventListener('click', async ()=>{
+    setProfileOpen(false);
+    const ok = await askConfirm({
+      title: 'Log out?',
+      message: 'You will need to sign in again to see your tasks.',
+      confirmText: 'Log out',
+      icon: '🚪'
+    });
+    if(ok) signOut();
+  });
 
   authForm.addEventListener('submit', async (e)=>{
     e.preventDefault();
