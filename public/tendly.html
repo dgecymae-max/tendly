@@ -93,6 +93,10 @@
           <span class="bar"></span>
           <h2>In progress</h2>
           <span class="count" id="activeCount">0</span>
+          <div class="view-toggle" role="group" aria-label="View">
+            <button class="view-btn active" data-view="cards" type="button" title="Card view">▦ Cards</button>
+            <button class="view-btn" data-view="list" type="button" title="List view">☰ List</button>
+          </div>
         </div>
         <div class="cards section-body" id="activeBody"></div>
       </div>
@@ -405,6 +409,8 @@
   let tasks = []; // populated from the server on load
   let authShown = false; // true while the sign-in screen is visible
   let trash = [];        // deleted tasks waiting in the Trash (kept 5 days)
+  let viewMode = 'cards'; // 'cards' | 'list' (remembered in this browser)
+  try{ if(localStorage.getItem('tendly.view')==='list') viewMode = 'list'; }catch(e){ /* storage blocked */ }
 
   let searchTerm = '';
   const now = new Date();
@@ -469,7 +475,16 @@
     if(active.length===0){
       activeBody.innerHTML = '<div class="empty-note">Nothing in progress. Add a task to get started.</div>';
     }
-    active.forEach(t=>{ activeBody.appendChild(taskCard(t)); });
+    activeBody.classList.toggle('list-view', viewMode==='list');
+    document.querySelectorAll('.view-btn').forEach(b=>{
+      b.classList.toggle('active', b.dataset.view===viewMode);
+    });
+    if(viewMode==='list' && active.length){
+      activeBody.appendChild(listHead());
+      active.forEach(t=>{ activeBody.appendChild(taskRow(t)); });
+    } else {
+      active.forEach(t=>{ activeBody.appendChild(taskCard(t)); });
+    }
     renderOverview(list);
   }
 
@@ -511,11 +526,62 @@
         ${remindHtml}
       </div>
       ${subtaskHtml}
-      <select class="status-pill ${statusClass(t.status)}" data-id="${t.id}">
-        ${Object.keys(STATUS_HEX_VAR).map(s=>`<option value="${s}" ${s===t.status?'selected':''}>${s}</option>`).join('')}
-      </select>
+      <div class="card-foot">
+        ${statusSelectHtml(t)}
+        <button class="edit-btn" data-id="${t.id}" type="button">✏️ Edit</button>
+      </div>
     `;
     return card;
+  }
+
+  // ---------- List view ----------
+  function setViewMode(mode){
+    viewMode = mode==='list' ? 'list' : 'cards';
+    try{ localStorage.setItem('tendly.view', viewMode); }catch(e){ /* storage blocked */ }
+    render();
+  }
+
+  function statusSelectHtml(t){
+    return `<select class="status-pill ${statusClass(t.status)}" data-id="${t.id}">
+        ${Object.keys(STATUS_HEX_VAR).map(s=>`<option value="${s}" ${s===t.status?'selected':''}>${s}</option>`).join('')}
+      </select>`;
+  }
+
+  function listHead(){
+    const head = document.createElement('div');
+    head.className = 'list-head';
+    head.innerHTML = '<span></span><span>Task</span><span>Due</span><span>Subtasks</span><span>Status</span><span></span>';
+    return head;
+  }
+
+  function taskRow(t){
+    const row = document.createElement('div');
+    row.className = 'task-row';
+    row.dataset.id = t.id;
+    const late = isLate(t.due, t.status);
+    const subtotal = t.subtasks.length;
+    const subdone = t.subtasks.filter(s=>s.done).length;
+    const pct = subtotal ? Math.round((subdone/subtotal)*100) : 0;
+    const subHtml = subtotal
+      ? `<div class="tr-sub"><div class="tr-track"><div class="tr-fill" style="width:${pct}%"></div></div><span>${subdone}/${subtotal}</span></div>`
+      : `<div class="tr-sub tr-sub-empty">No subtasks</div>`;
+    row.innerHTML = `
+      <span class="tr-dot" style="background:${statusColor(t.status)}"></span>
+      <div class="tr-title">
+        <div class="tr-name">${escapeHtml(t.title)}</div>
+        ${t.details ? `<div class="tr-details">${escapeHtml(t.details)}</div>` : ''}
+      </div>
+      <div class="tr-due">
+        <span>${fmtDate(t.due)} ${late?'<span class="tag-late">LATE</span>':''}</span>
+        ${t.remind ? `<span class="tr-remind">⏰ ${fmtDateTime(t.remind)}</span>` : ''}
+      </div>
+      ${subHtml}
+      ${statusSelectHtml(t)}
+      <div class="tr-actions">
+        <button class="edit-btn" data-id="${t.id}" type="button">✏️ Edit</button>
+        <button class="row-del" data-id="${t.id}" type="button" title="Delete">✕</button>
+      </div>`;
+    return row;
   }
 
   // ---------- Render: overview donut + legend ----------
@@ -902,14 +968,27 @@
   });
 
   document.body.addEventListener('click', async (e)=>{
-    // delete a task from its card
-    if(e.target.matches('.card-del')){
+    // switch between card view and list view
+    const viewBtn = e.target.closest('.view-btn');
+    if(viewBtn){
+      e.stopPropagation();
+      setViewMode(viewBtn.dataset.view);
+      return;
+    }
+    // the Edit button on a card or list row
+    const editBtn = e.target.closest('.edit-btn');
+    if(editBtn){
+      openModal(Number(editBtn.dataset.id));
+      return;
+    }
+    // delete a task from its card or list row
+    if(e.target.matches('.card-del, .row-del')){
       e.stopPropagation();
       await trashTask(Number(e.target.dataset.id));
       return;
     }
     // open a card for editing (but not when clicking the status select)
-    const card = e.target.closest('.card');
+    const card = e.target.closest('.card, .task-row');
     if(card && !e.target.matches('select.status-pill')){
       openModal(Number(card.dataset.id));
       return;
