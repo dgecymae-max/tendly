@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   remind_at     DATETIME NULL,
   status        ENUM('Not started','Working on it','Stuck','Done') NOT NULL DEFAULT 'Not started',
   details       TEXT NULL,
+  deleted_at    DATETIME NULL,
   created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_tasks_user (user_id),

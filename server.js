@@ -208,7 +208,7 @@ app.use('/api/tasks', requireAuth);
 app.get('/api/tasks', async (req, res) => {
   try {
     const userId = req.session.userId;
-    const [tasks] = await pool.query('SELECT id FROM tasks WHERE user_id = ? ORDER BY created_at ASC, id ASC', [userId]);
+    const [tasks] = await pool.query('SELECT id FROM tasks WHERE user_id = ? AND deleted_at IS NULL ORDER BY created_at ASC, id ASC', [userId]);
     const full = await Promise.all(tasks.map(t => fetchTaskWithSubtasks(t.id, userId)));
     res.json(full);
   } catch (err) {
@@ -269,7 +269,7 @@ app.put('/api/tasks/:id', async (req, res) => {
     await conn.beginTransaction();
 
     // a new due date can't be in the past (an unchanged, already-late date is fine)
-    const [[existing]] = await conn.query('SELECT due_date FROM tasks WHERE id=? AND user_id=?', [taskId, userId]);
+    const [[existing]] = await conn.query('SELECT due_date FROM tasks WHERE id=? AND user_id=? AND deleted_at IS NULL', [taskId, userId]);
     if (!existing) {
       await conn.rollback();
       return res.status(404).json({ error: 'Task not found' });
@@ -280,7 +280,7 @@ app.put('/api/tasks/:id', async (req, res) => {
     }
 
     const [result] = await conn.query(
-      'UPDATE tasks SET title=?, due_date=?, remind_at=?, status=?, details=? WHERE id=? AND user_id=?',
+      'UPDATE tasks SET title=?, due_date=?, remind_at=?, status=?, details=? WHERE id=? AND user_id=? AND deleted_at IS NULL',
       [title.trim(), due || null, apiDateTimeToDb(remind), status || 'Not started', details || '', taskId, userId]
     );
     if (result.affectedRows === 0) {
@@ -324,7 +324,7 @@ app.patch('/api/tasks/:id/status', async (req, res) => {
       );
       if (Number(open_count) > 0) return res.status(400).json({ error: 'Finish all subtasks before marking this task Done.' });
     }
-    const [result] = await pool.query('UPDATE tasks SET status=? WHERE id=? AND user_id=?', [status, taskId, userId]);
+    const [result] = await pool.query('UPDATE tasks SET status=? WHERE id=? AND user_id=? AND deleted_at IS NULL', [status, taskId, userId]);
     if (result.affectedRows === 0) return res.status(404).json({ error: 'Task not found' });
     const full = await fetchTaskWithSubtasks(taskId, userId);
     res.json(full);
@@ -334,13 +334,95 @@ app.patch('/api/tasks/:id/status', async (req, res) => {
   }
 });
 
-// DELETE /api/tasks/:id — delete a task (subtasks cascade via FK)
+// ---------- Trash: deleted tasks are kept for 5 days, then removed for good ----------
+const TRASH_DAYS = 5;
+
+async function purgeTrash() {
+  try {
+    await pool.query(`DELETE FROM tasks WHERE deleted_at IS NOT NULL AND deleted_at < DATE_SUB(NOW(), INTERVAL ${TRASH_DAYS} DAY)`);
+  } catch (err) {
+    console.error('Trash cleanup failed:', err.message);
+  }
+}
+
+// GET /api/tasks/trash — the signed-in user's trashed tasks, with days left before they vanish
+app.get('/api/tasks/trash', async (req, res) => {
+  const userId = req.session.userId;
+  try {
+    await purgeTrash();
+    const [rows] = await pool.query(
+      `SELECT id, TIMESTAMPDIFF(HOUR, NOW(), DATE_ADD(deleted_at, INTERVAL ${TRASH_DAYS} DAY)) AS hours_left
+         FROM tasks WHERE user_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC`,
+      [userId]
+    );
+    const full = await Promise.all(
+      rows.map(async r => {
+        const t = await fetchTaskWithSubtasks(r.id, userId);
+        return t && { ...t, daysLeft: Math.max(0, Math.ceil(Number(r.hours_left) / 24)) };
+      })
+    );
+    res.json(full.filter(Boolean));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load trash' });
+  }
+});
+
+// DELETE /api/tasks/trash — empty the Trash (permanent)
+app.delete('/api/tasks/trash', async (req, res) => {
+  try {
+    await pool.query('DELETE FROM tasks WHERE user_id = ? AND deleted_at IS NOT NULL', [req.session.userId]);
+    res.status(204).end();
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to empty trash' });
+  }
+});
+
+// DELETE /api/tasks/:id — move a task to the Trash
 app.delete('/api/tasks/:id', async (req, res) => {
   const userId = req.session.userId;
   const taskId = Number(req.params.id);
   try {
-    const [result] = await pool.query('DELETE FROM tasks WHERE id=? AND user_id=?', [taskId, userId]);
+    const [result] = await pool.query(
+      'UPDATE tasks SET deleted_at = NOW() WHERE id=? AND user_id=? AND deleted_at IS NULL',
+      [taskId, userId]
+    );
     if (result.affectedRows === 0) return res.status(404).json({ error: 'Task not found' });
+    res.status(204).end();
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to delete task' });
+  }
+});
+
+// POST /api/tasks/:id/restore — bring a task back from the Trash
+app.post('/api/tasks/:id/restore', async (req, res) => {
+  const userId = req.session.userId;
+  const taskId = Number(req.params.id);
+  try {
+    const [result] = await pool.query(
+      'UPDATE tasks SET deleted_at = NULL WHERE id=? AND user_id=? AND deleted_at IS NOT NULL',
+      [taskId, userId]
+    );
+    if (result.affectedRows === 0) return res.status(404).json({ error: 'Task not found in Trash' });
+    res.json(await fetchTaskWithSubtasks(taskId, userId));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to restore task' });
+  }
+});
+
+// DELETE /api/tasks/:id/permanent — delete one trashed task for good (subtasks cascade via FK)
+app.delete('/api/tasks/:id/permanent', async (req, res) => {
+  const userId = req.session.userId;
+  const taskId = Number(req.params.id);
+  try {
+    const [result] = await pool.query(
+      'DELETE FROM tasks WHERE id=? AND user_id=? AND deleted_at IS NOT NULL',
+      [taskId, userId]
+    );
+    if (result.affectedRows === 0) return res.status(404).json({ error: 'Task not found in Trash' });
     res.status(204).end();
   } catch (err) {
     console.error(err);
@@ -376,11 +458,19 @@ async function ensureTables() {
     remind_at     DATETIME NULL,
     status        ENUM('Not started','Working on it','Stuck','Done') NOT NULL DEFAULT 'Not started',
     details       TEXT NULL,
+    deleted_at    DATETIME NULL,
     created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_tasks_user (user_id),
     CONSTRAINT fk_tasks_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   ) ENGINE=InnoDB`);
+
+  // databases created before the Trash feature get the new column automatically
+  const [[col]] = await pool.query(
+    `SELECT COUNT(*) AS c FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks' AND COLUMN_NAME = 'deleted_at'`
+  );
+  if (Number(col.c) === 0) await pool.query('ALTER TABLE tasks ADD COLUMN deleted_at DATETIME NULL');
 
   await pool.query(`CREATE TABLE IF NOT EXISTS subtasks (
     id            INT AUTO_INCREMENT PRIMARY KEY,
@@ -394,7 +484,9 @@ async function ensureTables() {
 
 const PORT = process.env.PORT || 3000;
 ensureTables()
-  .then(() => {
+  .then(async () => {
+    await purgeTrash();
+    setInterval(purgeTrash, 60 * 60 * 1000); // hourly cleanup of tasks trashed more than 5 days ago
     app.listen(PORT, () => {
       console.log(`Tendly server running at http://localhost:${PORT}`);
     });

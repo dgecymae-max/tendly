@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
-<title>Tendly</title>
+<title>Tendly — Product Launch</title>
 <link rel="icon" type="image/png" href="/tendly-icon.png?v=2">
 <link rel="apple-touch-icon" href="/tendly-icon.png?v=2">
 <link rel="stylesheet" href="tendly.css">
@@ -22,10 +22,10 @@
     <!-- Main content -->
     <div class="main">
       <div class="topbar">
-       <div class="breadcrumb">
-        <img class="brand-icon" src="tendly-icon.png" alt="">
-        <b class="wordmark">Tendly</b>
-      </div>
+        <div class="breadcrumb">
+          <img class="brand-icon" src="tendly-icon.png" alt="">
+          <b class="wordmark">Tendly</b><span class="sep"></span>
+        </div>
         <div class="tagline">Plan. Organize. Achieve.</div>
         <div class="right-controls">
           <div class="search-box">
@@ -72,6 +72,10 @@
               <button class="pm-row pm-button" id="doneBtn" type="button">
                 <span class="pm-label"><span class="pm-icon">✅</span> Done tasks</span>
                 <span class="pm-count" id="doneCount">0</span>
+              </button>
+              <button class="pm-row pm-button" id="trashBtn" type="button">
+                <span class="pm-label"><span class="pm-icon">🗑️</span> Trash</span>
+                <span class="pm-count pm-count-trash" id="trashCount">0</span>
               </button>
               <div class="pm-divider"></div>
               <button class="pm-row pm-button" id="switchBtn" type="button">
@@ -151,6 +155,32 @@
       <button class="modal-delete" id="doneClose" type="button">✕ Close</button>
     </div>
     <div id="doneList"></div>
+  </div>
+</div>
+
+<!-- Trash -->
+<div class="modal-overlay" id="trashOverlay">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Trash</h3>
+      <button class="modal-delete" id="trashClose" type="button">✕ Close</button>
+    </div>
+    <p class="trash-note">Deleted tasks stay here for 5 days, then they are removed for good.</p>
+    <div id="trashList"></div>
+    <button class="trash-empty" id="trashEmptyBtn" type="button" style="display:none">Empty Trash</button>
+  </div>
+</div>
+
+<!-- Confirmation pop-up (used before any delete) -->
+<div class="modal-overlay confirm-overlay" id="confirmOverlay">
+  <div class="modal confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMsg">
+    <div class="confirm-icon" id="confirmIcon">🗑️</div>
+    <h3 id="confirmTitle">Are you sure?</h3>
+    <p class="confirm-msg" id="confirmMsg"></p>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="confirmCancel" type="button">Cancel</button>
+      <button class="btn-danger" id="confirmOk" type="button">Delete</button>
+    </div>
   </div>
 </div>
 
@@ -338,6 +368,24 @@
     const res = await apiFetch(`${API_BASE}/tasks/${id}`, { method:'DELETE' });
     if(!res.ok) throw new Error('Failed to delete task');
   }
+  async function apiGetTrash(){
+    const res = await apiFetch(`${API_BASE}/tasks/trash`);
+    if(!res.ok) throw new Error('Failed to load trash');
+    return res.json();
+  }
+  async function apiRestoreTask(id){
+    const res = await apiFetch(`${API_BASE}/tasks/${id}/restore`, { method:'POST' });
+    if(!res.ok) throw new Error('Failed to restore task');
+    return res.json();
+  }
+  async function apiDeleteForever(id){
+    const res = await apiFetch(`${API_BASE}/tasks/${id}/permanent`, { method:'DELETE' });
+    if(!res.ok) throw new Error('Failed to delete task');
+  }
+  async function apiEmptyTrash(){
+    const res = await apiFetch(`${API_BASE}/tasks/trash`, { method:'DELETE' });
+    if(!res.ok) throw new Error('Failed to empty trash');
+  }
 
   function showConnectionError(message){
     if(authShown) return; // the sign-in screen handles its own errors
@@ -359,6 +407,7 @@
   // ---------- State ----------
   let tasks = []; // populated from the server on load
   let authShown = false; // true while the sign-in screen is visible
+  let trash = [];        // deleted tasks waiting in the Trash (kept 5 days)
 
   let searchTerm = '';
   const now = new Date();
@@ -402,9 +451,9 @@
   const DONE_BLOCKED_MSG = 'Finish all subtasks before marking this task Done.';
   function hasOpenSubtasks(subs){ return (subs||[]).some(s=>!s.done); }
   let noticeTimer = null;
-  function showNotice(msg){
+  function showNotice(msg, icon){
     const el = document.getElementById('noticeToast');
-    el.textContent = '⚠️ ' + msg;
+    el.textContent = (icon || '⚠️') + ' ' + msg;
     el.classList.add('show');
     clearTimeout(noticeTimer);
     noticeTimer = setTimeout(()=> el.classList.remove('show'), 4500);
@@ -817,15 +866,8 @@
 
   document.getElementById('modalDeleteBtn').addEventListener('click', async ()=>{
     if(!editingId) return;
-    try{
-      await apiDeleteTask(editingId);
-      tasks = tasks.filter(t=>t.id!==editingId);
-      clearConnectionError();
-      closeModal();
-      render();
-    } catch(err){
-      showConnectionError('Could not delete — is the Tendly server running? (' + err.message + ')');
-    }
+    const moved = await trashTask(editingId);
+    if(moved) closeModal(); // if they cancelled, the edit window stays open
   });
 
   // Subtasks inside modal
@@ -866,15 +908,7 @@
     // delete a task from its card
     if(e.target.matches('.card-del')){
       e.stopPropagation();
-      const id = Number(e.target.dataset.id);
-      try{
-        await apiDeleteTask(id);
-        tasks = tasks.filter(t=>t.id!==id);
-        clearConnectionError();
-        render();
-      } catch(err){
-        showConnectionError('Could not delete — is the Tendly server running? (' + err.message + ')');
-      }
+      await trashTask(Number(e.target.dataset.id));
       return;
     }
     // open a card for editing (but not when clicking the status select)
@@ -1006,6 +1040,168 @@
     if(row){
       doneOverlay.classList.remove('open');
       openModal(Number(row.dataset.id));
+    }
+  });
+
+  // ---------- Confirmation pop-up ----------
+  // askConfirm({title, message, confirmText, icon}) resolves true (confirmed) or false (cancelled)
+  function askConfirm(opts){
+    return new Promise(resolve=>{
+      const ov = document.getElementById('confirmOverlay');
+      const ok = document.getElementById('confirmOk');
+      const cancel = document.getElementById('confirmCancel');
+      document.getElementById('confirmIcon').textContent = opts.icon || '🗑️';
+      document.getElementById('confirmTitle').textContent = opts.title || 'Are you sure?';
+      document.getElementById('confirmMsg').textContent = opts.message || '';
+      ok.textContent = opts.confirmText || 'Delete';
+
+      function finish(result){
+        ov.classList.remove('open');
+        ok.removeEventListener('click', onOk);
+        cancel.removeEventListener('click', onCancel);
+        ov.removeEventListener('click', onBackdrop);
+        document.removeEventListener('keydown', onKey);
+        resolve(result);
+      }
+      const onOk = ()=> finish(true);
+      const onCancel = ()=> finish(false);
+      const onBackdrop = (e)=>{ if(e.target===ov) finish(false); };
+      const onKey = (e)=>{ if(e.key==='Escape') finish(false); };
+
+      ok.addEventListener('click', onOk);
+      cancel.addEventListener('click', onCancel);
+      ov.addEventListener('click', onBackdrop);
+      document.addEventListener('keydown', onKey);
+      ov.classList.add('open');
+      cancel.focus(); // the safe choice is focused by default
+    });
+  }
+
+  // ---------- Trash: deleted tasks wait here for 5 days ----------
+  const trashOverlay = document.getElementById('trashOverlay');
+
+  async function refreshTrash(){
+    try{ trash = await apiGetTrash(); }catch(err){ /* keep the old list if this fails */ }
+  }
+
+  // Ask first, then move the task to the Trash
+  async function trashTask(id){
+    const t = tasks.find(x=>x.id===id);
+    const name = t ? '“'+t.title+'”' : 'This task';
+    const ok = await askConfirm({
+      title: 'Move to Trash?',
+      message: name + ' will be moved to the Trash. You can restore it within 5 days.',
+      confirmText: 'Move to Trash',
+      icon: '🗑️'
+    });
+    if(!ok) return false;
+    try{
+      await apiDeleteTask(id);
+      tasks = tasks.filter(x=>x.id!==id);
+      clearConnectionError();
+      await refreshTrash();
+      render();
+      showNotice('Moved to Trash. It is deleted for good after 5 days.', '🗑️');
+      return true;
+    } catch(err){
+      showConnectionError('Could not delete — is the Tendly server running? (' + err.message + ')');
+      return false;
+    }
+  }
+
+  function trashLeftLabel(days){
+    if(days<=0) return 'Deleted for good today';
+    return days===1 ? 'Deleted for good in 1 day' : 'Deleted for good in '+days+' days';
+  }
+
+  function renderTrashList(){
+    document.getElementById('trashCount').textContent = trash.length;
+    document.getElementById('trashEmptyBtn').style.display = trash.length ? '' : 'none';
+    const box = document.getElementById('trashList');
+    box.innerHTML = '';
+    if(!trash.length){
+      box.innerHTML = '<div class="empty-note">Trash is empty.</div>';
+      return;
+    }
+    trash.forEach(t=>{
+      const row = document.createElement('div');
+      row.className = 'trash-item';
+      row.innerHTML = `
+        <div class="trash-main">
+          <div class="ai-title">${escapeHtml(t.title)}</div>
+          <div class="done-meta">${trashLeftLabel(t.daysLeft)}</div>
+        </div>
+        <div class="trash-actions">
+          <button class="done-reopen" data-act="restore" data-id="${t.id}" type="button">↩ Restore</button>
+          <button class="trash-forever" data-act="forever" data-id="${t.id}" type="button">✕ Delete forever</button>
+        </div>`;
+      box.appendChild(row);
+    });
+  }
+
+  document.getElementById('trashBtn').addEventListener('click', async ()=>{
+    setProfileOpen(false);
+    await refreshTrash(); // refresh the "days left" numbers
+    renderTrashList();
+    trashOverlay.classList.add('open');
+  });
+  document.getElementById('trashClose').addEventListener('click', ()=> trashOverlay.classList.remove('open'));
+  trashOverlay.addEventListener('click', (e)=>{ if(e.target===trashOverlay) trashOverlay.classList.remove('open'); });
+
+  document.getElementById('trashList').addEventListener('click', async (e)=>{
+    const btn = e.target.closest('button[data-act]');
+    if(!btn) return;
+    const id = Number(btn.dataset.id);
+    const t = trash.find(x=>x.id===id);
+    if(!t) return;
+
+    if(btn.dataset.act==='restore'){
+      try{
+        const restored = await apiRestoreTask(id);
+        trash = trash.filter(x=>x.id!==id);
+        tasks.push(restored);
+        clearConnectionError();
+        render();
+        showNotice('Task restored.', '✅');
+      } catch(err){
+        showConnectionError('Could not restore — is the Tendly server running? (' + err.message + ')');
+      }
+      return;
+    }
+
+    const ok = await askConfirm({
+      title: 'Delete forever?',
+      message: '“'+t.title+'” will be permanently deleted. This can’t be undone.',
+      confirmText: 'Delete forever',
+      icon: '⚠️'
+    });
+    if(!ok) return;
+    try{
+      await apiDeleteForever(id);
+      trash = trash.filter(x=>x.id!==id);
+      clearConnectionError();
+      render();
+    } catch(err){
+      showConnectionError('Could not delete — is the Tendly server running? (' + err.message + ')');
+    }
+  });
+
+  document.getElementById('trashEmptyBtn').addEventListener('click', async ()=>{
+    if(!trash.length) return;
+    const ok = await askConfirm({
+      title: 'Empty Trash?',
+      message: trash.length+' task'+(trash.length>1?'s':'')+' will be permanently deleted. This can’t be undone.',
+      confirmText: 'Empty Trash',
+      icon: '⚠️'
+    });
+    if(!ok) return;
+    try{
+      await apiEmptyTrash();
+      trash = [];
+      clearConnectionError();
+      render();
+    } catch(err){
+      showConnectionError('Could not empty the Trash — is the Tendly server running? (' + err.message + ')');
     }
   });
 
@@ -1180,6 +1376,7 @@
     renderAgenda();
     renderNotifications();
     renderDoneList();
+    renderTrashList();
   }
 
   // ---------- Accounts: sign in / create account / log out ----------
@@ -1222,6 +1419,8 @@
     doneOverlay.classList.remove('open');
     rightPanel.classList.remove('open');
     backdrop.classList.remove('open');
+    trashOverlay.classList.remove('open');
+    document.getElementById('confirmOverlay').classList.remove('open');
     authOverlay.classList.remove('checking');
     authOverlay.classList.add('open');
     setAuthMode(mode || 'signin');
@@ -1247,6 +1446,7 @@
   function handleSignedOut(msg, mode){
     currentUser = null;
     tasks = [];
+    trash = [];
     searchTerm = '';
     document.getElementById('searchInput').value = '';
     selectedDate = todayISO;
@@ -1322,8 +1522,10 @@
       tasks = await apiGetTasks();
       clearConnectionError();
       loaded = true;
+      await refreshTrash();
     } catch(err){
       tasks = [];
+      trash = [];
       showConnectionError('Could not reach the Tendly server — start it with "npm start" and make sure MySQL is running. (' + err.message + ')');
     }
     render();

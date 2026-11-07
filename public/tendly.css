@@ -820,9 +820,43 @@ html[data-theme="light"] .auth-overlay{
 
 /* Reminder toast sits above the other toasts */
 .toast.remind{bottom:76px; border-color:var(--yellow); z-index:85;}
+
 /* Tendly icon next to the name in the top bar */
 .brand-icon{width:28px; height:28px; border-radius:7px; object-fit:cover; flex-shrink:0;}
+
 /* Logo lives in the top bar and the browser tab, not the sidebar */
 .sidebar .logo{display:none;}
+
 /* Overview bars: the coloured fill is a <span>, which ignores width unless it is a block */
 .legend-row .fill{display:block;}
+
+/* ---------- Trash + delete confirmation ---------- */
+.pm-count-trash{background:var(--red-soft); color:var(--red);}
+.trash-note{font-size:12px; color:var(--text-faint); margin:-6px 0 14px;}
+.trash-item{
+  display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+  padding:10px 12px; margin-bottom:8px; background:var(--card);
+  border:1px solid var(--border); border-radius:8px;
+}
+.trash-main{min-width:0; flex:1 1 140px;}
+.trash-item .ai-title{font-weight:700; font-size:12.5px; overflow-wrap:anywhere;}
+.trash-actions{display:flex; gap:6px; flex-wrap:wrap;}
+.trash-forever{
+  background:var(--panel); border:1px solid var(--border); color:var(--text-dim);
+  padding:5px 9px; border-radius:6px; font-size:11px; font-weight:600; cursor:pointer; font-family:inherit;
+}
+.trash-forever:hover{border-color:var(--red); color:var(--red);}
+.trash-empty{
+  width:100%; margin-top:6px; padding:10px; border-radius:8px; cursor:pointer;
+  background:var(--red-soft); color:var(--red); border:1px solid transparent;
+  font-family:var(--font-display); font-weight:700; font-size:13px;
+}
+.trash-empty:hover{border-color:var(--red);}
+
+.confirm-overlay{z-index:75;}
+.confirm-modal{max-width:380px; text-align:center;}
+.confirm-icon{font-size:32px; margin-bottom:6px;}
+.confirm-modal h3{margin:0; font-size:17px;}
+.confirm-msg{margin:8px 0 0; font-size:13px; line-height:1.5; color:var(--text-dim); overflow-wrap:anywhere;}
+.btn-danger{background:var(--red); color:#ffffff; box-shadow:0 4px 14px var(--red-soft);}
+.btn-danger:hover{filter:brightness(1.08);}
