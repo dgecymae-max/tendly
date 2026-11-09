@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
-<title>Tendly</title>
+<title>Tendly — Product Launch</title>
 <link rel="icon" type="image/png" href="/tendly-icon.png?v=2">
 <link rel="apple-touch-icon" href="/tendly-icon.png?v=2">
 <link rel="stylesheet" href="tendly.css">
@@ -18,7 +18,7 @@
     <div class="logo" title="Tendly"></div>
   </div>
 
-  <div class="main-wrap">
+  <div class="main-wrap" id="mainWrap">
     <!-- Main content -->
     <div class="main">
       <div class="topbar">
@@ -91,17 +91,17 @@
         <div class="section-head" data-target="activeBody">
           <span class="chev">▾</span>
           <span class="bar"></span>
-          <h2>In progress</h2>
+          <h2 id="activeTitle">In progress</h2>
           <span class="count" id="activeCount">0</span>
           <div class="view-toggle" role="group" aria-label="View">
             <button class="view-btn active" data-view="cards" type="button" title="Card view">▦ Cards</button>
-            <button class="view-btn" data-view="list" type="button" title="List view">☰ List</button>
+            <button class="view-btn" data-view="calendar" type="button" title="Full-screen calendar">📅 Month</button>
           </div>
         </div>
         <div class="cards section-body" id="activeBody"></div>
       </div>
 
-      <div class="section">
+      <div class="section" id="overviewSection">
         <div class="section-head" data-target="overviewBody">
           <span class="chev">▾</span>
           <span class="bar"></span>
@@ -156,6 +156,18 @@
       <button class="modal-delete" id="doneClose" type="button">✕ Close</button>
     </div>
     <div id="doneList"></div>
+  </div>
+</div>
+
+<!-- Day list (opened from the full-screen calendar) -->
+<div class="modal-overlay" id="dayOverlay">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="dayTitle">Day</h3>
+      <button class="modal-delete" id="dayClose" type="button">✕ Close</button>
+    </div>
+    <div id="dayList"></div>
+    <button class="day-add" id="dayAddBtn" type="button">+ New task on this day</button>
   </div>
 </div>
 
@@ -398,6 +410,13 @@
     const res = await apiFetch(`${API_BASE}/tasks/${id}/permanent`, { method:'DELETE' });
     if(!res.ok) throw new Error('Failed to delete task');
   }
+  async function apiToggleSubtask(taskId, subId, done){
+    const res = await apiFetch(`${API_BASE}/tasks/${taskId}/subtasks/${String(subId).replace(/^db/,'')}`, {
+      method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({done})
+    });
+    if(!res.ok) throw new Error('Failed to update subtask');
+    return res.json();
+  }
   async function apiEmptyTrash(){
     const res = await apiFetch(`${API_BASE}/tasks/trash`, { method:'DELETE' });
     if(!res.ok) throw new Error('Failed to empty trash');
@@ -424,8 +443,8 @@
   let tasks = []; // populated from the server on load
   let authShown = false; // true while the sign-in screen is visible
   let trash = [];        // deleted tasks waiting in the Trash (kept 5 days)
-  let viewMode = 'cards'; // 'cards' | 'list' (remembered in this browser)
-  try{ if(localStorage.getItem('tendly.view')==='list') viewMode = 'list'; }catch(e){ /* storage blocked */ }
+  let viewMode = 'cards'; // 'cards' | 'calendar' (remembered in this browser)
+  try{ if(localStorage.getItem('tendly.view')==='calendar') viewMode = 'calendar'; }catch(e){ /* storage blocked */ }
 
   let searchTerm = '';
   const now = new Date();
@@ -485,19 +504,21 @@
     const list = filteredTasks();
     const active = list.filter(t=>t.status!=='Done');
     const activeBody = document.getElementById('activeBody');
-    document.getElementById('activeCount').textContent = active.length;
-    activeBody.innerHTML = '';
-    if(active.length===0){
-      activeBody.innerHTML = '<div class="empty-note">Nothing in progress. Add a task to get started.</div>';
-    }
-    activeBody.classList.toggle('list-view', viewMode==='list');
+    const calMode = viewMode==='calendar';
+    document.getElementById('mainWrap').classList.toggle('calendar-mode', calMode);
+    document.getElementById('activeTitle').textContent = calMode ? 'Calendar' : 'In progress';
+    document.getElementById('activeCount').textContent = calMode ? '' : active.length;
     document.querySelectorAll('.view-btn').forEach(b=>{
       b.classList.toggle('active', b.dataset.view===viewMode);
     });
-    if(viewMode==='list' && active.length){
-      activeBody.appendChild(listHead());
-      active.forEach(t=>{ activeBody.appendChild(taskRow(t)); });
+    activeBody.innerHTML = '';
+    activeBody.classList.toggle('cal-view', calMode);
+    if(calMode){
+      activeBody.appendChild(buildBigCalendar(list));
     } else {
+      if(active.length===0){
+        activeBody.innerHTML = '<div class="empty-note">Nothing in progress. Add a task to get started.</div>';
+      }
       active.forEach(t=>{ activeBody.appendChild(taskCard(t)); });
     }
     renderOverview(list);
@@ -549,9 +570,9 @@
     return card;
   }
 
-  // ---------- List view ----------
+  // ---------- Cards / full-screen calendar switch ----------
   function setViewMode(mode){
-    viewMode = mode==='list' ? 'list' : 'cards';
+    viewMode = mode==='calendar' ? 'calendar' : 'cards';
     try{ localStorage.setItem('tendly.view', viewMode); }catch(e){ /* storage blocked */ }
     render();
   }
@@ -562,42 +583,99 @@
       </select>`;
   }
 
-  function listHead(){
-    const head = document.createElement('div');
-    head.className = 'list-head';
-    head.innerHTML = '<span></span><span>Task</span><span>Due</span><span>Subtasks</span><span>Status</span><span></span>';
-    return head;
+  // The big month calendar: every task sits on its due date
+  const BC_DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const BC_MAX_CHIPS = 3;
+  function isoOf(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+
+  function buildBigCalendar(list){
+    const wrap = document.createElement('div');
+    wrap.className = 'big-cal';
+
+    let startOffset = new Date(calYear, calMonth, 1).getDay() - 1;
+    if(startOffset < 0) startOffset = 6;
+    const daysInMonth = new Date(calYear, calMonth+1, 0).getDate();
+    const rows = Math.ceil((startOffset + daysInMonth) / 7);
+
+    const byDate = {};
+    list.forEach(t=>{ if(t.due) (byDate[t.due] = byDate[t.due] || []).push(t); });
+
+    let cells = '';
+    for(let i=0; i<rows*7; i++){
+      const d = new Date(calYear, calMonth, 1 - startOffset + i);
+      const iso = isoOf(d);
+      const other = d.getMonth()!==calMonth;
+      // unfinished tasks first, finished ones last
+      const dayTasks = (byDate[iso] || []).slice().sort((a,b)=> (a.status==='Done') - (b.status==='Done'));
+      const chips = dayTasks.slice(0, BC_MAX_CHIPS).map(t=>`
+        <button class="bc-chip ${t.status==='Done'?'done':''}" data-id="${t.id}" type="button"
+                style="--c:${statusColor(t.status)}" title="${escapeHtml(t.title)}">
+          <span class="bc-chip-text">${escapeHtml(t.title)}</span>
+        </button>`).join('');
+      const more = dayTasks.length>BC_MAX_CHIPS
+        ? `<button class="bc-more" type="button">+${dayTasks.length-BC_MAX_CHIPS} more</button>` : '';
+      cells += `
+        <div class="bc-day ${other?'other':''} ${iso===todayISO?'today':''}" data-date="${iso}">
+          <div class="bc-num">${d.getDate()}</div>
+          <div class="bc-chips">${chips}</div>
+          ${more}
+        </div>`;
+    }
+
+    wrap.innerHTML = `
+      <div class="bc-head">
+        <h3>${MONTH_NAMES[calMonth]} ${calYear}</h3>
+        <div class="bc-nav">
+          <button data-nav="today" type="button">Today</button>
+          <button data-nav="prev" type="button" aria-label="Previous month">‹</button>
+          <button data-nav="next" type="button" aria-label="Next month">›</button>
+        </div>
+      </div>
+      <div class="bc-dow">${BC_DOW.map(n=>`<div>${n}</div>`).join('')}</div>
+      <div class="bc-grid" style="grid-template-rows:repeat(${rows}, minmax(96px, 1fr))">${cells}</div>`;
+    return wrap;
   }
 
-  function taskRow(t){
-    const row = document.createElement('div');
-    row.className = 'task-row';
-    row.dataset.id = t.id;
-    const late = isLate(t.due, t.status);
-    const subtotal = t.subtasks.length;
-    const subdone = t.subtasks.filter(s=>s.done).length;
-    const pct = subtotal ? Math.round((subdone/subtotal)*100) : 0;
-    const subHtml = subtotal
-      ? `<div class="tr-sub"><div class="tr-track"><div class="tr-fill" style="width:${pct}%"></div></div><span>${subdone}/${subtotal}</span></div>`
-      : `<div class="tr-sub tr-sub-empty">No subtasks</div>`;
-    row.innerHTML = `
-      <span class="tr-dot" style="background:${statusColor(t.status)}"></span>
-      <div class="tr-title">
-        <div class="tr-name">${escapeHtml(t.title)}</div>
-        ${t.details ? `<div class="tr-details">${escapeHtml(t.details)}</div>` : ''}
-      </div>
-      <div class="tr-due">
-        <span>${fmtDate(t.due)} ${late?'<span class="tag-late">LATE</span>':''}</span>
-        ${t.remind ? `<span class="tr-remind">⏰ ${fmtDateTime(t.remind)}</span>` : ''}
-      </div>
-      ${subHtml}
-      ${statusSelectHtml(t)}
-      <div class="tr-actions">
-        <button class="edit-btn" data-id="${t.id}" type="button">✏️ Edit</button>
-        <button class="row-del" data-id="${t.id}" type="button" title="Delete">✕</button>
-      </div>`;
-    return row;
+  // ---------- Day window (tap a day in the full-screen calendar) ----------
+  const dayOverlay = document.getElementById('dayOverlay');
+  let dayISO = null;
+
+  function openDay(iso){
+    dayISO = iso;
+    const d = new Date(iso+'T00:00:00');
+    const weekday = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getDay()];
+    document.getElementById('dayTitle').textContent = weekday+', '+fmtDate(iso);
+    const list = filteredTasks().filter(t=>t.due===iso);
+    const box = document.getElementById('dayList');
+    box.innerHTML = '';
+    if(!list.length) box.innerHTML = '<div class="empty-note">Nothing scheduled.</div>';
+    list.forEach(t=>{
+      const item = document.createElement('div');
+      item.className = 'agenda-item';
+      item.dataset.id = t.id;
+      item.innerHTML = `<div class="ai-title">${escapeHtml(t.title)}</div><div class="ai-status" style="color:${statusColor(t.status)}">${t.status}</div>`;
+      box.appendChild(item);
+    });
+    // new tasks can't be given a date that has already passed
+    document.getElementById('dayAddBtn').style.display = iso >= todayISO ? '' : 'none';
+    dayOverlay.classList.add('open');
   }
+  function closeDay(){ dayOverlay.classList.remove('open'); dayISO = null; }
+
+  document.getElementById('dayClose').addEventListener('click', closeDay);
+  dayOverlay.addEventListener('click', (e)=>{ if(e.target===dayOverlay) closeDay(); });
+  document.getElementById('dayList').addEventListener('click', (e)=>{
+    const item = e.target.closest('.agenda-item');
+    if(!item) return;
+    closeDay();
+    openView(Number(item.dataset.id));
+  });
+  document.getElementById('dayAddBtn').addEventListener('click', ()=>{
+    const iso = dayISO;
+    closeDay();
+    openModal(null);
+    if(iso) document.getElementById('f_due').value = iso; // pre-fill the chosen day
+  });
 
   // ---------- Render: overview donut + legend ----------
   function renderOverview(list){
@@ -983,27 +1061,42 @@
   });
 
   document.body.addEventListener('click', async (e)=>{
-    // switch between card view and list view
+    // full-screen calendar: month buttons, task chips, day cells (+N more lives inside a day cell)
+    const bcNav = e.target.closest('.bc-nav button');
+    if(bcNav){
+      e.stopPropagation();
+      if(bcNav.dataset.nav==='prev'){ calMonth--; if(calMonth<0){ calMonth=11; calYear--; } }
+      else if(bcNav.dataset.nav==='next'){ calMonth++; if(calMonth>11){ calMonth=0; calYear++; } }
+      else { calMonth = now.getMonth(); calYear = now.getFullYear(); }
+      render();
+      return;
+    }
+    const bcChip = e.target.closest('.bc-chip');
+    if(bcChip){ openView(Number(bcChip.dataset.id)); return; }
+    const bcDay = e.target.closest('.bc-day');
+    if(bcDay){ openDay(bcDay.dataset.date); return; }
+
+    // switch between card view and the full-screen calendar
     const viewBtn = e.target.closest('.view-btn');
     if(viewBtn){
       e.stopPropagation();
       setViewMode(viewBtn.dataset.view);
       return;
     }
-    // the Edit button on a card or list row
+    // the Edit button on a card
     const editBtn = e.target.closest('.edit-btn');
     if(editBtn){
       openModal(Number(editBtn.dataset.id));
       return;
     }
-    // delete a task from its card or list row
-    if(e.target.matches('.card-del, .row-del')){
+    // delete a task from its card
+    if(e.target.matches('.card-del')){
       e.stopPropagation();
       await trashTask(Number(e.target.dataset.id));
       return;
     }
     // open a card for editing (but not when clicking the status select)
-    const card = e.target.closest('.card, .task-row');
+    const card = e.target.closest('.card');
     if(card && !e.target.matches('select.status-pill')){
       openView(Number(card.dataset.id));
       return;
@@ -1152,10 +1245,11 @@
     const subsHtml = subtotal
       ? `<div class="vw-progress"><div style="width:${pct}%"></div></div>` +
         t.subtasks.map(s=>`
-          <div class="vw-sub ${s.done?'done':''}">
+          <button class="vw-sub ${s.done?'done':''}" data-sid="${escapeHtml(String(s.id))}" type="button"
+                  role="checkbox" aria-checked="${s.done?'true':'false'}">
             <span class="vw-check">${s.done?'✓':''}</span>
             <span class="vw-sub-text">${escapeHtml(s.title)}</span>
-          </div>`).join('')
+          </button>`).join('')
       : '<div class="vw-empty">No subtasks</div>';
 
     document.getElementById('viewBody').innerHTML = `
@@ -1179,6 +1273,39 @@
   document.getElementById('viewClose').addEventListener('click', closeView);
   document.getElementById('viewCloseBtn').addEventListener('click', closeView);
   viewOverlay.addEventListener('click', (e)=>{ if(e.target===viewOverlay) closeView(); });
+  // tick / untick a subtask right inside the details window
+  document.getElementById('viewBody').addEventListener('click', async (e)=>{
+    const row = e.target.closest('.vw-sub[data-sid]');
+    if(!row || !viewingId) return;
+    const t = tasks.find(x=>x.id===viewingId);
+    if(!t) return;
+    const sub = t.subtasks.find(x=>String(x.id)===row.dataset.sid);
+    if(!sub) return;
+    const next = !sub.done;
+    if(!next && t.status==='Done'){
+      showNotice('Move this task out of Done before reopening a subtask.');
+      return;
+    }
+    const scroller = viewOverlay.querySelector('.modal');
+    const keep = scroller.scrollTop;
+    sub.done = next;                 // show the change straight away
+    openView(t.id); scroller.scrollTop = keep;
+    render();
+    try{
+      const updated = await apiToggleSubtask(t.id, sub.id, next);
+      const i = tasks.findIndex(x=>x.id===t.id);
+      if(i>-1) tasks[i] = updated;
+      clearConnectionError();
+      if(viewingId===t.id){ openView(t.id); scroller.scrollTop = keep; }
+      render();
+    } catch(err){
+      sub.done = !next;              // put it back if saving failed
+      if(viewingId===t.id){ openView(t.id); scroller.scrollTop = keep; }
+      render();
+      showConnectionError('Could not update the subtask — is the Tendly server running? (' + err.message + ')');
+    }
+  });
+
   document.getElementById('viewEditBtn').addEventListener('click', ()=>{
     const id = viewingId;
     closeView();
@@ -1567,6 +1694,7 @@
     backdrop.classList.remove('open');
     trashOverlay.classList.remove('open');
     viewOverlay.classList.remove('open');
+    dayOverlay.classList.remove('open');
     document.getElementById('confirmOverlay').classList.remove('open');
     authOverlay.classList.remove('checking');
     authOverlay.classList.add('open');

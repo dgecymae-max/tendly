@@ -413,6 +413,32 @@ app.post('/api/tasks/:id/restore', async (req, res) => {
   }
 });
 
+// PATCH /api/tasks/:id/subtasks/:subId — tick or untick a single subtask
+app.patch('/api/tasks/:id/subtasks/:subId', async (req, res) => {
+  const userId = req.session.userId;
+  const taskId = Number(req.params.id);
+  const subId = Number(req.params.subId);
+  const done = req.body.done ? 1 : 0;
+  try {
+    const [[task]] = await pool.query(
+      'SELECT status FROM tasks WHERE id=? AND user_id=? AND deleted_at IS NULL',
+      [taskId, userId]
+    );
+    if (!task) return res.status(404).json({ error: 'Task not found' });
+    if (task.status === 'Done' && !done)
+      return res.status(400).json({ error: 'Move this task out of Done before reopening a subtask.' });
+
+    const [[sub]] = await pool.query('SELECT id FROM subtasks WHERE id=? AND task_id=?', [subId, taskId]);
+    if (!sub) return res.status(404).json({ error: 'Subtask not found' });
+
+    await pool.query('UPDATE subtasks SET done=? WHERE id=? AND task_id=?', [done, subId, taskId]);
+    res.json(await fetchTaskWithSubtasks(taskId, userId));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update subtask' });
+  }
+});
+
 // DELETE /api/tasks/:id/permanent — delete one trashed task for good (subtasks cascade via FK)
 app.delete('/api/tasks/:id/permanent', async (req, res) => {
   const userId = req.session.userId;
