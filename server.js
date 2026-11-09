@@ -432,6 +432,14 @@ app.patch('/api/tasks/:id/subtasks/:subId', async (req, res) => {
     if (!sub) return res.status(404).json({ error: 'Subtask not found' });
 
     await pool.query('UPDATE subtasks SET done=? WHERE id=? AND task_id=?', [done, subId, taskId]);
+
+    // ticking a subtask starts the task: "Not started" becomes "Working on it"
+    if (done && task.status === 'Not started') {
+      await pool.query(
+        "UPDATE tasks SET status='Working on it' WHERE id=? AND user_id=? AND status='Not started'",
+        [taskId, userId]
+      );
+    }
     res.json(await fetchTaskWithSubtasks(taskId, userId));
   } catch (err) {
     console.error(err);

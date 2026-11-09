@@ -1050,7 +1050,13 @@
     if(e.target.matches('input[type=checkbox]')){
       const id = e.target.dataset.subid;
       const s = modalSubtasks.find(s=>s.id===id);
-      if(s){ s.done = e.target.checked; renderSubtaskList(); }
+      if(s){
+        s.done = e.target.checked;
+        // ticking a subtask starts the task (you can still change the status before saving)
+        const statusSel = document.getElementById('f_status');
+        if(s.done && statusSel.value==='Not started') statusSel.value = 'Working on it';
+        renderSubtaskList();
+      }
     }
   });
 
@@ -1288,7 +1294,9 @@
     }
     const scroller = viewOverlay.querySelector('.modal');
     const keep = scroller.scrollTop;
+    const autoStart = next && t.status==='Not started'; // ticking a subtask starts the task
     sub.done = next;                 // show the change straight away
+    if(autoStart) t.status = 'Working on it';
     openView(t.id); scroller.scrollTop = keep;
     render();
     try{
@@ -1298,8 +1306,10 @@
       clearConnectionError();
       if(viewingId===t.id){ openView(t.id); scroller.scrollTop = keep; }
       render();
+      if(autoStart) showNotice('Task moved to “Working on it”.', '🚀');
     } catch(err){
       sub.done = !next;              // put it back if saving failed
+      if(autoStart) t.status = 'Not started';
       if(viewingId===t.id){ openView(t.id); scroller.scrollTop = keep; }
       render();
       showConnectionError('Could not update the subtask — is the Tendly server running? (' + err.message + ')');
