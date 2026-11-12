@@ -151,7 +151,14 @@
             </div>
             <div class="legend" id="legendRows"></div>
           </div>
-          <div class="week-chart" id="weekChart"></div>
+          <div class="notes-card" id="notesCard">
+            <div class="nt-head">
+              <div class="nt-title">📝 Notes</div>
+              <div class="nt-status" id="notesStatus"></div>
+            </div>
+            <textarea id="notesInput" rows="6" maxlength="20000" disabled
+                      placeholder="Jot down anything: ideas, links, things to remember. It saves automatically."></textarea>
+          </div>
         </div>
       </div>
     </div>
@@ -907,37 +914,6 @@
     ];
     document.getElementById('statTiles').innerHTML = tiles.map(t=>
       `<div class="stat-tile ${t.cls}"><div class="sv">${t.n}</div><div class="sl">${t.label}</div></div>`).join('');
-
-    // finished-per-week bars for the last 8 weeks (this week is the last bar)
-    const WEEKS = 8;
-    const buckets = [];
-    for(let i=WEEKS-1; i>=0; i--){
-      const start = new Date(thisWeek); start.setDate(start.getDate() - 7*i);
-      buckets.push({ start, count:0 });
-    }
-    list.forEach(t=>{
-      if(t.status!=='Done' || !t.completed) return;
-      const c = new Date(t.completed);
-      if(isNaN(c)) return;
-      const idx = Math.round((mondayOf(c) - buckets[0].start) / (7*86400000));
-      if(idx>=0 && idx<WEEKS) buckets[idx].count++;
-    });
-    const total = buckets.reduce((a,b)=>a+b.count, 0);
-    const max = Math.max(1, ...buckets.map(b=>b.count));
-    document.getElementById('weekChart').innerHTML = `
-      <div class="wc-head">
-        <div class="wc-title">Tasks finished per week</div>
-        <div class="wc-total">${total} in the last ${WEEKS} weeks</div>
-      </div>
-      <div class="wc-bars">
-        ${buckets.map((b,i)=>`
-          <div class="wc-col" title="Week of ${fmtDate(isoOf(b.start))}: ${b.count} finished">
-            <div class="wc-val">${b.count || ''}</div>
-            <div class="wc-barwrap"><div class="wc-bar ${b.count?'':'zero'} ${i===WEEKS-1?'current':''}" style="${b.count?'height:'+Math.max(8, Math.round(b.count/max*100))+'%':''}"></div></div>
-            <div class="wc-label">${i===WEEKS-1 ? 'This week' : fmtDate(isoOf(b.start))}</div>
-          </div>`).join('')}
-      </div>
-      ${total ? '' : '<div class="wc-empty">Finish a task and it will show up here.</div>'}`;
   }
 
   // ---------- Calendar ----------
@@ -1709,6 +1685,87 @@
     }
   });
 
+  // ---------- Notes: one personal notepad per account, saved automatically ----------
+  const notesInput = document.getElementById('notesInput');
+  const notesStatus = document.getElementById('notesStatus');
+  let notesLoaded = false;   // never save before the saved notes have been loaded (would wipe them)
+  let notesDirty = false;    // there is text that has not been saved yet
+  let notesSaving = false;
+  let notesTimer = null;
+  let notesStatusTimer = null;
+
+  function setNotesStatus(text, kind){
+    notesStatus.textContent = text;
+    notesStatus.className = 'nt-status' + (kind ? ' '+kind : '');
+    clearTimeout(notesStatusTimer);
+    if(kind==='ok'){
+      notesStatusTimer = setTimeout(()=>{ notesStatus.textContent = ''; notesStatus.className = 'nt-status'; }, 2500);
+    }
+  }
+
+  async function loadNotes(){
+    notesLoaded = false;
+    notesInput.disabled = true;
+    setNotesStatus('Loading…');
+    try{
+      const res = await apiFetch(`${API_BASE}/notes`);
+      if(!res.ok) throw new Error('Failed to load notes');
+      const data = await res.json();
+      if(!notesDirty) notesInput.value = data.notes || '';
+      notesLoaded = true;
+      notesInput.disabled = false;
+      setNotesStatus('');
+    } catch(err){
+      setNotesStatus('Could not load notes', 'err');
+    }
+  }
+
+  function scheduleNotesSave(delay){
+    clearTimeout(notesTimer);
+    notesTimer = setTimeout(saveNotes, delay==null ? 800 : delay);
+  }
+
+  async function saveNotes(){
+    if(!notesLoaded || !notesDirty || notesSaving) return;
+    notesSaving = true;
+    const text = notesInput.value;
+    setNotesStatus('Saving…');
+    let failed = false;
+    try{
+      const res = await apiFetch(`${API_BASE}/notes`, {
+        method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ notes:text })
+      });
+      if(!res.ok) throw new Error('Failed to save notes');
+      if(notesInput.value===text) notesDirty = false; // otherwise they kept typing while it saved
+    } catch(err){
+      failed = true;
+    }
+    notesSaving = false;
+    if(failed){ setNotesStatus('Not saved yet, retrying…', 'err'); scheduleNotesSave(5000); }
+    else if(notesDirty){ scheduleNotesSave(300); }
+    else setNotesStatus('Saved ✓', 'ok');
+  }
+
+  // last-chance save when the tab is hidden or closed
+  function flushNotes(){
+    if(!notesLoaded || !notesDirty) return;
+    try{
+      fetch(`${API_BASE}/notes`, {
+        method:'PUT', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({ notes:notesInput.value }), keepalive:true
+      });
+    }catch(e){ /* nothing more we can do */ }
+  }
+
+  notesInput.addEventListener('input', ()=>{
+    notesDirty = true;
+    setNotesStatus('Unsaved changes…');
+    scheduleNotesSave();
+  });
+  notesInput.addEventListener('blur', ()=>{ clearTimeout(notesTimer); saveNotes(); });
+  document.addEventListener('visibilitychange', ()=>{ if(document.hidden) flushNotes(); });
+  window.addEventListener('pagehide', flushNotes);
+
   // ---------- Due-today notifications ----------
   const dueToast = document.getElementById('dueToast');
   let toastTimer = null;
@@ -1953,6 +2010,8 @@
     currentUser = null;
     tasks = [];
     trash = [];
+    notesLoaded = false; notesDirty = false; clearTimeout(notesTimer);
+    notesInput.value = ''; notesInput.disabled = true; setNotesStatus('');
     searchTerm = '';
     document.getElementById('searchInput').value = '';
     selectedDate = todayISO;
@@ -2037,6 +2096,7 @@
       clearConnectionError();
       loaded = true;
       await refreshTrash();
+      loadNotes();
     } catch(err){
       tasks = [];
       trash = [];

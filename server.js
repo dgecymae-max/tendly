@@ -503,6 +503,35 @@ app.delete('/api/tasks/:id/permanent', async (req, res) => {
   }
 });
 
+// ---------- Notes: one personal notepad per account ----------
+const NOTES_MAX = 20000;
+app.use('/api/notes', requireAuth);
+
+// GET /api/notes
+app.get('/api/notes', async (req, res) => {
+  try {
+    const [[row]] = await pool.query('SELECT notes FROM users WHERE id = ?', [req.session.userId]);
+    res.json({ notes: (row && row.notes) || '' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to load notes' });
+  }
+});
+
+// PUT /api/notes — replace the saved notes
+app.put('/api/notes', async (req, res) => {
+  const notes = req.body.notes;
+  if (typeof notes !== 'string') return res.status(400).json({ error: 'Notes must be text.' });
+  if (notes.length > NOTES_MAX) return res.status(400).json({ error: `Notes are too long (max ${NOTES_MAX} characters).` });
+  try {
+    await pool.query('UPDATE users SET notes = ? WHERE id = ?', [notes, req.session.userId]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to save notes' });
+  }
+});
+
 // Health check
 app.get('/api/health', async (req, res) => {
   try {
@@ -520,6 +549,7 @@ async function ensureTables() {
     name           VARCHAR(100) NOT NULL,
     email          VARCHAR(255) NOT NULL UNIQUE,
     password_hash  VARCHAR(255) NOT NULL,
+    notes          MEDIUMTEXT NULL,
     created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB`);
 
@@ -541,19 +571,20 @@ async function ensureTables() {
   ) ENGINE=InnoDB`);
 
   // databases created before newer features get the new columns automatically
-  const addColumnIfMissing = async (name, definition) => {
+  const addColumnIfMissing = async (table, name, definition) => {
     const [[col]] = await pool.query(
       `SELECT COUNT(*) AS c FROM information_schema.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks' AND COLUMN_NAME = ?`,
-      [name]
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+      [table, name]
     );
     if (Number(col.c) > 0) return false;
-    await pool.query(`ALTER TABLE tasks ADD COLUMN ${name} ${definition}`);
+    await pool.query(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
     return true;
   };
-  await addColumnIfMissing('deleted_at', 'DATETIME NULL');
-  await addColumnIfMissing('priority', "ENUM('Low','Medium','High') NOT NULL DEFAULT 'Medium'");
-  if (await addColumnIfMissing('completed_at', 'DATETIME NULL')) {
+  await addColumnIfMissing('users', 'notes', 'MEDIUMTEXT NULL');
+  await addColumnIfMissing('tasks', 'deleted_at', 'DATETIME NULL');
+  await addColumnIfMissing('tasks', 'priority', "ENUM('Low','Medium','High') NOT NULL DEFAULT 'Medium'");
+  if (await addColumnIfMissing('tasks', 'completed_at', 'DATETIME NULL')) {
     // tasks finished before this feature: use their last-changed time as the completion time
     await pool.query("UPDATE tasks SET updated_at = updated_at, completed_at = updated_at WHERE status = 'Done' AND completed_at IS NULL");
   }
