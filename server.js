@@ -62,6 +62,8 @@ function apiDateTimeToDb(v) {
   return v.replace('T', ' ') + (v.length === 16 ? ':00' : '');
 }
 
+const PRIORITIES = ['Low', 'Medium', 'High'];
+
 // Only returns the task if it belongs to this user
 async function fetchTaskWithSubtasks(taskId, userId) {
   const [[task]] = await pool.query('SELECT * FROM tasks WHERE id = ? AND user_id = ?', [taskId, userId]);
@@ -77,6 +79,8 @@ async function fetchTaskWithSubtasks(taskId, userId) {
     remind: dbDateTimeToApi(task.remind_at),
     status: task.status,
     details: task.details || '',
+    priority: task.priority || 'Medium',
+    completed: dbDateTimeToApi(task.completed_at),
     subtasks: subtasks.map(s => ({ id: 'db' + s.id, title: s.title, done: !!s.done })),
   };
 }
@@ -220,7 +224,7 @@ app.get('/api/tasks', async (req, res) => {
 // POST /api/tasks — create a task (with optional subtasks)
 app.post('/api/tasks', async (req, res) => {
   const userId = req.session.userId;
-  const { title, due, remind, status, details, subtasks } = req.body;
+  const { title, due, remind, status, details, subtasks, priority } = req.body;
   if (!title || !title.trim()) return res.status(400).json({ error: 'Title is required' });
   if (due && due < earliestAllowedDue()) return res.status(400).json({ error: 'Due date must be today or later.' });
   if (status === 'Done' && Array.isArray(subtasks) && subtasks.some(s => !s.done))
@@ -230,8 +234,11 @@ app.post('/api/tasks', async (req, res) => {
   try {
     await conn.beginTransaction();
     const [result] = await conn.query(
-      'INSERT INTO tasks (user_id, title, due_date, remind_at, status, details) VALUES (?, ?, ?, ?, ?, ?)',
-      [userId, title.trim(), due || null, apiDateTimeToDb(remind), status || 'Not started', details || '']
+      "INSERT INTO tasks (user_id, title, due_date, remind_at, status, details, priority, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, IF(?='Done', NOW(), NULL))",
+      [
+        userId, title.trim(), due || null, apiDateTimeToDb(remind), status || 'Not started', details || '',
+        PRIORITIES.includes(priority) ? priority : 'Medium', status || 'Not started',
+      ]
     );
     const taskId = result.insertId;
 
@@ -259,7 +266,7 @@ app.post('/api/tasks', async (req, res) => {
 app.put('/api/tasks/:id', async (req, res) => {
   const userId = req.session.userId;
   const taskId = Number(req.params.id);
-  const { title, due, remind, status, details, subtasks } = req.body;
+  const { title, due, remind, status, details, subtasks, priority } = req.body;
   if (!title || !title.trim()) return res.status(400).json({ error: 'Title is required' });
   if (status === 'Done' && Array.isArray(subtasks) && subtasks.some(s => !s.done))
     return res.status(400).json({ error: 'Finish all subtasks before marking this task Done.' });
@@ -280,8 +287,14 @@ app.put('/api/tasks/:id', async (req, res) => {
     }
 
     const [result] = await conn.query(
-      'UPDATE tasks SET title=?, due_date=?, remind_at=?, status=?, details=? WHERE id=? AND user_id=? AND deleted_at IS NULL',
-      [title.trim(), due || null, apiDateTimeToDb(remind), status || 'Not started', details || '', taskId, userId]
+      `UPDATE tasks SET title=?, due_date=?, remind_at=?, status=?, details=?,
+              priority = COALESCE(?, priority),
+              completed_at = IF(?='Done', COALESCE(completed_at, NOW()), NULL)
+        WHERE id=? AND user_id=? AND deleted_at IS NULL`,
+      [
+        title.trim(), due || null, apiDateTimeToDb(remind), status || 'Not started', details || '',
+        PRIORITIES.includes(priority) ? priority : null, status || 'Not started', taskId, userId,
+      ]
     );
     if (result.affectedRows === 0) {
       await conn.rollback();
@@ -324,7 +337,10 @@ app.patch('/api/tasks/:id/status', async (req, res) => {
       );
       if (Number(open_count) > 0) return res.status(400).json({ error: 'Finish all subtasks before marking this task Done.' });
     }
-    const [result] = await pool.query('UPDATE tasks SET status=? WHERE id=? AND user_id=? AND deleted_at IS NULL', [status, taskId, userId]);
+    const [result] = await pool.query(
+      "UPDATE tasks SET status=?, completed_at = IF(?='Done', COALESCE(completed_at, NOW()), NULL) WHERE id=? AND user_id=? AND deleted_at IS NULL",
+      [status, status, taskId, userId]
+    );
     if (result.affectedRows === 0) return res.status(404).json({ error: 'Task not found' });
     const full = await fetchTaskWithSubtasks(taskId, userId);
     res.json(full);
@@ -413,6 +429,29 @@ app.post('/api/tasks/:id/restore', async (req, res) => {
   }
 });
 
+// PATCH /api/tasks/:id/due — change only the due date (used by drag-and-drop on the calendar)
+app.patch('/api/tasks/:id/due', async (req, res) => {
+  const userId = req.session.userId;
+  const taskId = Number(req.params.id);
+  const due = req.body.due;
+  const validDate =
+    typeof due === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(due) &&
+    !Number.isNaN(Date.parse(due + 'T00:00:00Z')) &&
+    new Date(due + 'T00:00:00Z').toISOString().slice(0, 10) === due;
+  if (!validDate) return res.status(400).json({ error: 'Invalid date.' });
+  if (due < earliestAllowedDue()) return res.status(400).json({ error: 'Due date must be today or later.' });
+  try {
+    const [[own]] = await pool.query('SELECT id FROM tasks WHERE id=? AND user_id=? AND deleted_at IS NULL', [taskId, userId]);
+    if (!own) return res.status(404).json({ error: 'Task not found' });
+    await pool.query('UPDATE tasks SET due_date=? WHERE id=? AND user_id=?', [due, taskId, userId]);
+    res.json(await fetchTaskWithSubtasks(taskId, userId));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to move task' });
+  }
+});
+
 // PATCH /api/tasks/:id/subtasks/:subId — tick or untick a single subtask
 app.patch('/api/tasks/:id/subtasks/:subId', async (req, res) => {
   const userId = req.session.userId;
@@ -493,18 +532,31 @@ async function ensureTables() {
     status        ENUM('Not started','Working on it','Stuck','Done') NOT NULL DEFAULT 'Not started',
     details       TEXT NULL,
     deleted_at    DATETIME NULL,
+    priority      ENUM('Low','Medium','High') NOT NULL DEFAULT 'Medium',
+    completed_at  DATETIME NULL,
     created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_tasks_user (user_id),
     CONSTRAINT fk_tasks_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   ) ENGINE=InnoDB`);
 
-  // databases created before the Trash feature get the new column automatically
-  const [[col]] = await pool.query(
-    `SELECT COUNT(*) AS c FROM information_schema.COLUMNS
-      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks' AND COLUMN_NAME = 'deleted_at'`
-  );
-  if (Number(col.c) === 0) await pool.query('ALTER TABLE tasks ADD COLUMN deleted_at DATETIME NULL');
+  // databases created before newer features get the new columns automatically
+  const addColumnIfMissing = async (name, definition) => {
+    const [[col]] = await pool.query(
+      `SELECT COUNT(*) AS c FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tasks' AND COLUMN_NAME = ?`,
+      [name]
+    );
+    if (Number(col.c) > 0) return false;
+    await pool.query(`ALTER TABLE tasks ADD COLUMN ${name} ${definition}`);
+    return true;
+  };
+  await addColumnIfMissing('deleted_at', 'DATETIME NULL');
+  await addColumnIfMissing('priority', "ENUM('Low','Medium','High') NOT NULL DEFAULT 'Medium'");
+  if (await addColumnIfMissing('completed_at', 'DATETIME NULL')) {
+    // tasks finished before this feature: use their last-changed time as the completion time
+    await pool.query("UPDATE tasks SET updated_at = updated_at, completed_at = updated_at WHERE status = 'Done' AND completed_at IS NULL");
+  }
 
   await pool.query(`CREATE TABLE IF NOT EXISTS subtasks (
     id            INT AUTO_INCREMENT PRIMARY KEY,

@@ -98,6 +98,34 @@
             <button class="view-btn" data-view="calendar" type="button" title="Full-screen calendar">📅 Month</button>
           </div>
         </div>
+        <div class="board-tools section-body" id="boardTools">
+          <label class="bt-field bt-sort">Sort
+            <select id="sortSelect">
+              <option value="added">Date added</option>
+              <option value="due">Due date</option>
+              <option value="priority">Priority</option>
+              <option value="newest">Newest first</option>
+              <option value="az">A → Z</option>
+            </select>
+          </label>
+          <label class="bt-field">Priority
+            <select id="filterPriority">
+              <option value="all">All</option>
+              <option value="High">High</option>
+              <option value="Medium">Medium</option>
+              <option value="Low">Low</option>
+            </select>
+          </label>
+          <label class="bt-field">Status
+            <select id="filterStatus">
+              <option value="all">All</option>
+              <option value="Not started">Not started</option>
+              <option value="Working on it">Working on it</option>
+              <option value="Stuck">Stuck</option>
+            </select>
+          </label>
+          <button class="bt-reset" id="toolsReset" type="button" style="display:none">✕ Reset</button>
+        </div>
         <div class="cards section-body" id="activeBody"></div>
       </div>
 
@@ -109,6 +137,7 @@
           <span class="count" id="overviewCount">0 total</span>
         </div>
         <div class="section-body" id="overviewBody">
+          <div class="stat-tiles" id="statTiles"></div>
           <div class="overview-box">
             <div class="donut-wrap">
               <svg width="150" height="150" viewBox="0 0 150 150">
@@ -122,6 +151,7 @@
             </div>
             <div class="legend" id="legendRows"></div>
           </div>
+          <div class="week-chart" id="weekChart"></div>
         </div>
       </div>
     </div>
@@ -274,6 +304,15 @@
           <option>Done</option>
         </select>
       </div>
+    </div>
+
+    <div class="field">
+      <label>Priority</label>
+      <select id="f_priority">
+        <option value="High">High</option>
+        <option value="Medium" selected>Medium</option>
+        <option value="Low">Low</option>
+      </select>
     </div>
 
     <div class="field remind-field">
@@ -502,9 +541,11 @@
   // ---------- Render: cards ----------
   function renderBoard(){
     const list = filteredTasks();
-    const active = list.filter(t=>t.status!=='Done');
+    const boardList = applyBoardFilters(list);                       // priority + status filters
+    const active = sortTasks(boardList.filter(t=>t.status!=='Done'));
     const activeBody = document.getElementById('activeBody');
     const calMode = viewMode==='calendar';
+    syncTools(calMode);
     document.getElementById('mainWrap').classList.toggle('calendar-mode', calMode);
     document.getElementById('activeTitle').textContent = calMode ? 'Calendar' : 'In progress';
     document.getElementById('activeCount').textContent = calMode ? '' : active.length;
@@ -514,10 +555,13 @@
     activeBody.innerHTML = '';
     activeBody.classList.toggle('cal-view', calMode);
     if(calMode){
-      activeBody.appendChild(buildBigCalendar(list));
+      activeBody.appendChild(buildBigCalendar(boardList));
     } else {
       if(active.length===0){
-        activeBody.innerHTML = '<div class="empty-note">Nothing in progress. Add a task to get started.</div>';
+        const filtered = (filterPriority!=='all' || filterStatus!=='all') && list.some(t=>t.status!=='Done');
+        activeBody.innerHTML = filtered
+          ? '<div class="empty-note">No tasks match these filters.</div>'
+          : '<div class="empty-note">Nothing in progress. Add a task to get started.</div>';
       }
       active.forEach(t=>{ activeBody.appendChild(taskCard(t)); });
     }
@@ -558,7 +602,8 @@
       <h3>${escapeHtml(t.title)}</h3>
       ${detailsHtml}
       <div class="meta-row">
-        <div class="due">${fmtDate(t.due)} ${late?'<span class="tag-late">LATE</span>':''}</div>
+        <div class="due">${fmtDate(t.due)} ${late?'<span class="tag-late">LATE</span>':''}
+          <span class="prio prio-${t.priority||'Medium'}">${t.priority||'Medium'}</span></div>
         ${remindHtml}
       </div>
       ${subtaskHtml}
@@ -569,6 +614,51 @@
     `;
     return card;
   }
+
+  // ---------- Sorting + filtering the board ----------
+  const SORT_MODES = ['added','due','priority','newest','az'];
+  const PRIO_RANK = { High:0, Medium:1, Low:2 };
+  let sortMode = 'added', filterPriority = 'all', filterStatus = 'all';
+  try{
+    const saved = JSON.parse(localStorage.getItem('tendly.tools') || '{}');
+    if(SORT_MODES.includes(saved.sort)) sortMode = saved.sort;
+    if(['all','High','Medium','Low'].includes(saved.priority)) filterPriority = saved.priority;
+    if(['all','Not started','Working on it','Stuck'].includes(saved.status)) filterStatus = saved.status;
+  }catch(e){ /* storage blocked or bad data */ }
+
+  function saveTools(){
+    try{ localStorage.setItem('tendly.tools', JSON.stringify({ sort:sortMode, priority:filterPriority, status:filterStatus })); }catch(e){}
+  }
+  function toolsActive(){ return sortMode!=='added' || filterPriority!=='all' || filterStatus!=='all'; }
+  function rankOf(t){ return PRIO_RANK[t.priority || 'Medium']; }
+  function applyBoardFilters(list){
+    return list.filter(t=> (filterPriority==='all' || (t.priority||'Medium')===filterPriority)
+                        && (filterStatus==='all' || t.status===filterStatus));
+  }
+  function sortTasks(arr){
+    const a = arr.slice();
+    const dueKey = t=> t.due || '9999-12-31';
+    if(sortMode==='due')           a.sort((x,y)=> dueKey(x).localeCompare(dueKey(y)) || rankOf(x)-rankOf(y) || x.id-y.id);
+    else if(sortMode==='priority') a.sort((x,y)=> rankOf(x)-rankOf(y) || dueKey(x).localeCompare(dueKey(y)) || x.id-y.id);
+    else if(sortMode==='newest')   a.sort((x,y)=> y.id-x.id);
+    else if(sortMode==='az')       a.sort((x,y)=> x.title.localeCompare(y.title));
+    else                           a.sort((x,y)=> x.id-y.id); // date added
+    return a;
+  }
+  function syncTools(calMode){
+    document.getElementById('sortSelect').value = sortMode;
+    document.getElementById('filterPriority').value = filterPriority;
+    document.getElementById('filterStatus').value = filterStatus;
+    document.getElementById('toolsReset').style.display = toolsActive() ? '' : 'none';
+    document.getElementById('boardTools').classList.toggle('cal', !!calMode); // sorting only matters for cards
+  }
+  document.getElementById('sortSelect').addEventListener('change', (e)=>{ sortMode = e.target.value; saveTools(); render(); });
+  document.getElementById('filterPriority').addEventListener('change', (e)=>{ filterPriority = e.target.value; saveTools(); render(); });
+  document.getElementById('filterStatus').addEventListener('change', (e)=>{ filterStatus = e.target.value; saveTools(); render(); });
+  document.getElementById('toolsReset').addEventListener('click', ()=>{
+    sortMode = 'added'; filterPriority = 'all'; filterStatus = 'all';
+    saveTools(); render();
+  });
 
   // ---------- Cards / full-screen calendar switch ----------
   function setViewMode(mode){
@@ -606,9 +696,9 @@
       const iso = isoOf(d);
       const other = d.getMonth()!==calMonth;
       // unfinished tasks first, finished ones last
-      const dayTasks = (byDate[iso] || []).slice().sort((a,b)=> (a.status==='Done') - (b.status==='Done'));
+      const dayTasks = (byDate[iso] || []).slice().sort((a,b)=> ((a.status==='Done') - (b.status==='Done')) || (rankOf(a) - rankOf(b)));
       const chips = dayTasks.slice(0, BC_MAX_CHIPS).map(t=>`
-        <button class="bc-chip ${t.status==='Done'?'done':''}" data-id="${t.id}" type="button"
+        <button class="bc-chip ${t.status==='Done'?'done':''}" data-id="${t.id}" type="button" ${t.status==='Done'?'':'draggable="true"'}
                 style="--c:${statusColor(t.status)}" title="${escapeHtml(t.title)}">
           <span class="bc-chip-text">${escapeHtml(t.title)}</span>
         </button>`).join('');
@@ -635,6 +725,73 @@
       <div class="bc-grid" style="grid-template-rows:repeat(${rows}, minmax(96px, 1fr))">${cells}</div>`;
     return wrap;
   }
+
+  // ---------- Drag a task onto another day to reschedule it ----------
+  let draggingTaskId = null;
+  const boardEl = document.getElementById('activeBody');
+
+  function clearDropMarks(){
+    boardEl.querySelectorAll('.drop-ok, .drop-no, .dragging').forEach(el=> el.classList.remove('drop-ok','drop-no','dragging'));
+  }
+  async function apiMoveTask(id, due){
+    const res = await apiFetch(`${API_BASE}/tasks/${id}/due`, {
+      method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({due})
+    });
+    if(!res.ok) throw new Error('Failed to move task');
+    return res.json();
+  }
+  async function rescheduleTask(id, iso){
+    const t = tasks.find(x=>x.id===id);
+    if(!t || t.due===iso) return;
+    if(iso < todayISO){ showNotice('Due date must be today or later.'); return; }
+    const prev = t.due;
+    t.due = iso; render();                 // show it on the new day straight away
+    try{
+      const updated = await apiMoveTask(id, iso);
+      const i = tasks.findIndex(x=>x.id===id);
+      if(i>-1) tasks[i] = updated;
+      clearConnectionError();
+      render();
+      showNotice('Moved “'+t.title+'” to '+fmtDate(iso)+'.', '📅');
+    } catch(err){
+      t.due = prev; render();              // put it back if saving failed
+      showConnectionError('Could not move the task — is the Tendly server running? (' + err.message + ')');
+    }
+  }
+
+  boardEl.addEventListener('dragstart', (e)=>{
+    const chip = e.target.closest && e.target.closest('.bc-chip');
+    if(!chip || chip.getAttribute('draggable')!=='true') return;
+    draggingTaskId = Number(chip.dataset.id);
+    chip.classList.add('dragging');
+    if(e.dataTransfer){
+      e.dataTransfer.effectAllowed = 'move';
+      try{ e.dataTransfer.setData('text/plain', String(draggingTaskId)); }catch(err){ /* needed by Firefox */ }
+    }
+  });
+  boardEl.addEventListener('dragend', ()=>{ draggingTaskId = null; clearDropMarks(); });
+  boardEl.addEventListener('dragover', (e)=>{
+    if(draggingTaskId===null) return;
+    const day = e.target.closest('.bc-day');
+    if(!day) return;
+    e.preventDefault();                    // lets the day accept the drop
+    boardEl.querySelectorAll('.drop-ok, .drop-no').forEach(el=> el.classList.remove('drop-ok','drop-no'));
+    day.classList.add(day.dataset.date < todayISO ? 'drop-no' : 'drop-ok');
+  });
+  boardEl.addEventListener('dragleave', (e)=>{
+    const day = e.target.closest && e.target.closest('.bc-day');
+    if(day && !day.contains(e.relatedTarget)) day.classList.remove('drop-ok','drop-no');
+  });
+  boardEl.addEventListener('drop', async (e)=>{
+    if(draggingTaskId===null) return;
+    const day = e.target.closest('.bc-day');
+    if(!day) return;
+    e.preventDefault();
+    const id = draggingTaskId;
+    draggingTaskId = null;
+    clearDropMarks();
+    await rescheduleTask(id, day.dataset.date);
+  });
 
   // ---------- Day window (tap a day in the full-screen calendar) ----------
   const dayOverlay = document.getElementById('dayOverlay');
@@ -722,6 +879,65 @@
       `;
       legend.appendChild(row);
     });
+    renderInsights(list);
+  }
+
+  // ---------- Overview extras: number tiles + tasks finished per week ----------
+  function mondayOf(d){
+    const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    x.setDate(x.getDate() - ((x.getDay()+6)%7));
+    return x;
+  }
+  function renderInsights(list){
+    const today0 = new Date(todayISO+'T00:00:00');
+    const in7 = new Date(today0); in7.setDate(in7.getDate()+7);
+    const in7ISO = isoOf(in7);
+    const open = list.filter(t=>t.status!=='Done');
+    const overdue = open.filter(t=> t.due && t.due<todayISO).length;
+    const dueToday = open.filter(t=> t.due===todayISO).length;
+    const next7 = open.filter(t=> t.due && t.due>todayISO && t.due<=in7ISO).length;
+    const thisWeek = mondayOf(today0);
+    const doneThisWeek = list.filter(t=> t.status==='Done' && t.completed && new Date(t.completed)>=thisWeek).length;
+
+    const tiles = [
+      { n:overdue, label:'Overdue', cls: overdue ? 'bad' : '' },
+      { n:dueToday, label:'Due today', cls:'' },
+      { n:next7, label:'Due in next 7 days', cls:'' },
+      { n:doneThisWeek, label:'Done this week', cls: doneThisWeek ? 'good' : '' },
+    ];
+    document.getElementById('statTiles').innerHTML = tiles.map(t=>
+      `<div class="stat-tile ${t.cls}"><div class="sv">${t.n}</div><div class="sl">${t.label}</div></div>`).join('');
+
+    // finished-per-week bars for the last 8 weeks (this week is the last bar)
+    const WEEKS = 8;
+    const buckets = [];
+    for(let i=WEEKS-1; i>=0; i--){
+      const start = new Date(thisWeek); start.setDate(start.getDate() - 7*i);
+      buckets.push({ start, count:0 });
+    }
+    list.forEach(t=>{
+      if(t.status!=='Done' || !t.completed) return;
+      const c = new Date(t.completed);
+      if(isNaN(c)) return;
+      const idx = Math.round((mondayOf(c) - buckets[0].start) / (7*86400000));
+      if(idx>=0 && idx<WEEKS) buckets[idx].count++;
+    });
+    const total = buckets.reduce((a,b)=>a+b.count, 0);
+    const max = Math.max(1, ...buckets.map(b=>b.count));
+    document.getElementById('weekChart').innerHTML = `
+      <div class="wc-head">
+        <div class="wc-title">Tasks finished per week</div>
+        <div class="wc-total">${total} in the last ${WEEKS} weeks</div>
+      </div>
+      <div class="wc-bars">
+        ${buckets.map((b,i)=>`
+          <div class="wc-col" title="Week of ${fmtDate(isoOf(b.start))}: ${b.count} finished">
+            <div class="wc-val">${b.count || ''}</div>
+            <div class="wc-barwrap"><div class="wc-bar ${b.count?'':'zero'} ${i===WEEKS-1?'current':''}" style="${b.count?'height:'+Math.max(8, Math.round(b.count/max*100))+'%':''}"></div></div>
+            <div class="wc-label">${i===WEEKS-1 ? 'This week' : fmtDate(isoOf(b.start))}</div>
+          </div>`).join('')}
+      </div>
+      ${total ? '' : '<div class="wc-empty">Finish a task and it will show up here.</div>'}`;
   }
 
   // ---------- Calendar ----------
@@ -954,6 +1170,7 @@
       document.getElementById('f_due').value = t.due;
       editingOriginalDue = t.due;
       document.getElementById('f_status').value = t.status;
+      document.getElementById('f_priority').value = t.priority || 'Medium';
       document.getElementById('f_remind').value = t.remind || '';
       document.getElementById('f_details').value = t.details || '';
       modalSubtasks = t.subtasks.map(s=>({...s}));
@@ -962,6 +1179,7 @@
       document.getElementById('f_due').value = todayISO;
       editingOriginalDue = null;
       document.getElementById('f_status').value = 'Not started';
+      document.getElementById('f_priority').value = 'Medium';
       document.getElementById('f_remind').value = '';
       document.getElementById('f_details').value = '';
       modalSubtasks = [];
@@ -986,6 +1204,7 @@
     const status = document.getElementById('f_status').value;
     const remind = document.getElementById('f_remind').value;
     const details = document.getElementById('f_details').value.trim();
+    const priority = document.getElementById('f_priority').value;
     if(status==='Done' && hasOpenSubtasks(modalSubtasks)){ showNotice(DONE_BLOCKED_MSG); return; }
     // new due dates can't be in the past (an already-late task can still be edited if its date is unchanged)
     if(due < todayISO && (!editingId || due !== editingOriginalDue)){
@@ -994,7 +1213,7 @@
       return;
     }
     const payload = {
-      title, due, status, remind, details,
+      title, due, status, remind, details, priority,
       subtasks: modalSubtasks.map(s=>({title:s.title, done:s.done}))
     };
 
@@ -1114,6 +1333,7 @@
       const body = document.getElementById(targetId);
       head.classList.toggle('collapsed');
       body.classList.toggle('collapsed');
+      if(targetId==='activeBody') document.getElementById('boardTools').classList.toggle('collapsed');
     }
   });
 
@@ -1261,6 +1481,7 @@
     document.getElementById('viewBody').innerHTML = `
       <div class="vw-meta">
         <span class="status-pill ${statusClass(t.status)} vw-chip">${t.status}</span>
+        <span class="prio prio-${t.priority||'Medium'}">${t.priority||'Medium'} priority</span>
         ${t.due ? `<span>📅 Due ${fmtDate(t.due)} ${late?'<span class="tag-late">LATE</span>':''}</span>` : ''}
         ${t.remind ? `<span class="vw-remind">⏰ ${fmtDateTime(t.remind)}</span>` : ''}
       </div>
