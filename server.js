@@ -646,7 +646,8 @@ app.get('/api/groups/:id/calendar', h(async (req, res) => {
   });
 }));
 
-// Group events: any member can add, edit or delete
+// Group events: any member can add; only the member who created an event can edit or delete it
+const EVENT_LOCKED_MSG = 'Only the person who created this event can change it.';
 function eventInput(req, res) {
   const title = String(req.body.title || '').trim();
   const due = req.body.due;
@@ -663,18 +664,23 @@ app.post('/api/groups/:id/events', h(async (req, res) => {
   res.status(201).json({ id: r.insertId });
 }));
 app.put('/api/groups/:id/events/:eid', h(async (req, res) => {
-  const gid = Number(req.params.id);
+  const gid = Number(req.params.id), eid = Number(req.params.eid);
   if (!(await isMember(gid, req.session.userId))) return res.status(404).json({ error: 'Group not found.' });
+  const [[existing]] = await pool.query('SELECT created_by FROM group_events WHERE id=? AND group_id=?', [eid, gid]);
+  if (!existing) return res.status(404).json({ error: 'Event not found.' });
+  if (existing.created_by !== req.session.userId) return res.status(403).json({ error: EVENT_LOCKED_MSG });
   const e = eventInput(req, res); if (!e) return;
-  const [r] = await pool.query('UPDATE group_events SET title=?, due_date=?, details=? WHERE id=? AND group_id=?',
-    [e.title, e.due, e.details, Number(req.params.eid), gid]);
-  if (!r.affectedRows) return res.status(404).json({ error: 'Event not found.' });
+  await pool.query('UPDATE group_events SET title=?, due_date=?, details=? WHERE id=? AND group_id=?',
+    [e.title, e.due, e.details, eid, gid]);
   res.json({ ok: true });
 }));
 app.delete('/api/groups/:id/events/:eid', h(async (req, res) => {
-  const gid = Number(req.params.id);
+  const gid = Number(req.params.id), eid = Number(req.params.eid);
   if (!(await isMember(gid, req.session.userId))) return res.status(404).json({ error: 'Group not found.' });
-  await pool.query('DELETE FROM group_events WHERE id=? AND group_id=?', [Number(req.params.eid), gid]);
+  const [[existing]] = await pool.query('SELECT created_by FROM group_events WHERE id=? AND group_id=?', [eid, gid]);
+  if (!existing) return res.status(404).json({ error: 'Event not found.' });
+  if (existing.created_by !== req.session.userId) return res.status(403).json({ error: EVENT_LOCKED_MSG });
+  await pool.query('DELETE FROM group_events WHERE id=? AND group_id=?', [eid, gid]);
   res.status(204).end();
 }));
 

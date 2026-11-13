@@ -2094,6 +2094,7 @@
         </div>
         <div class="card-foot">
           <span class="gl-item"><span class="gl-dot" style="background:${memberColor(ev.createdBy)}"></span>${escapeHtml(memberName(ev.createdBy))}</span>
+          ${ev.createdBy!==currentUser.id ? '<span class="done-meta">🔒 View only</span>' : ''}
         </div>
       </div>`).join('')
       : '<div class="empty-note">No events yet. Tap “+ Event” to add one.</div>';
@@ -2146,7 +2147,25 @@
 
   // Group events (any member can edit)
   const eventOverlay = document.getElementById('eventOverlay');
+  // Events made by someone else open in a read-only window
+  function openEventView(ev){
+    document.getElementById('viewTitle').textContent = '📌 ' + ev.title;
+    document.getElementById('viewBody').innerHTML = `
+      <div class="vw-meta">
+        <span>👤 ${escapeHtml(memberName(ev.createdBy))}</span>
+        <span>📅 ${fmtDate(ev.due)}</span>
+      </div>
+      <div class="vw-section">
+        <div class="vw-label"><span>DETAILS</span></div>
+        ${ev.details ? `<div class="vw-text">${escapeHtml(ev.details)}</div>` : '<div class="vw-empty">No details</div>'}
+      </div>
+      <div class="vw-empty">Only ${escapeHtml(memberName(ev.createdBy))} can edit this event.</div>`;
+    document.getElementById('viewEditBtn').style.display = 'none';
+    viewingId = null;
+    viewOverlay.classList.add('open');
+  }
   function openEventModal(ev, iso){
+    if(ev && ev.createdBy !== currentUser.id){ openEventView(ev); return; }
     editingEventId = ev ? ev.id : null;
     document.getElementById('eventModalTitle').textContent = ev ? 'Edit event' : 'New event';
     document.getElementById('eventDeleteBtn').style.display = ev ? '' : 'none';
