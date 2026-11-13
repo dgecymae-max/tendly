@@ -1238,3 +1238,23 @@ svg{height:auto;}
   .switch::after{width:20px; height:20px;}
   .switch[aria-checked="true"]::after{transform:translateX(18px);}
 }
+
+/* ---------- Phone fix: dropdowns never leave the screen ---------- */
+@media (max-width:720px){
+  .profile-wrap{position:static;}
+  .profile-menu{
+    position:absolute; top:calc(100% + 8px); left:0; right:0;
+    width:auto; max-width:none;
+  }
+  .topbar .right-controls{position:relative;}
+  .profile-btn{gap:4px;}
+  .pm-email{max-width:100%;}
+}
+
+/* Tiny screens: New task on its own line, then Calendar + bell + avatar share one row */
+@media (max-width:360px){
+  .btn-new{flex:1 1 100%;}
+  .mobile-toggle{flex:1 1 0; min-width:0; padding:9px 8px;}
+  .notif-btn, .profile-btn .avatar{flex-shrink:0;}
+  .search-box{padding:8px 10px;}
+}
