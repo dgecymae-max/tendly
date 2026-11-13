@@ -3,6 +3,7 @@ const express = require('express');
 const mysql = require('mysql2/promise');
 const cors = require('cors');
 const path = require('path');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const session = require('express-session');
 const MySQLStore = require('express-mysql-session')(session);
@@ -72,6 +73,7 @@ async function fetchTaskWithSubtasks(taskId, userId) {
     'SELECT id, title, done FROM subtasks WHERE task_id = ? ORDER BY sort_order ASC, id ASC',
     [taskId]
   );
+  const [gt] = await pool.query('SELECT group_id FROM group_tasks WHERE task_id = ?', [taskId]);
   return {
     id: task.id,
     title: task.title,
@@ -81,6 +83,7 @@ async function fetchTaskWithSubtasks(taskId, userId) {
     details: task.details || '',
     priority: task.priority || 'Medium',
     completed: dbDateTimeToApi(task.completed_at),
+    groups: gt.map(g => g.group_id),
     subtasks: subtasks.map(s => ({ id: 'db' + s.id, title: s.title, done: !!s.done })),
   };
 }
@@ -224,7 +227,7 @@ app.get('/api/tasks', async (req, res) => {
 // POST /api/tasks — create a task (with optional subtasks)
 app.post('/api/tasks', async (req, res) => {
   const userId = req.session.userId;
-  const { title, due, remind, status, details, subtasks, priority } = req.body;
+  const { title, due, remind, status, details, subtasks, priority, groups } = req.body;
   if (!title || !title.trim()) return res.status(400).json({ error: 'Title is required' });
   if (due && due < earliestAllowedDue()) return res.status(400).json({ error: 'Due date must be today or later.' });
   if (status === 'Done' && Array.isArray(subtasks) && subtasks.some(s => !s.done))
@@ -250,6 +253,7 @@ app.post('/api/tasks', async (req, res) => {
         );
       }
     }
+    if (Array.isArray(groups)) await syncTaskGroups(conn, taskId, userId, groups.map(Number).filter(Number.isInteger));
     await conn.commit();
     const full = await fetchTaskWithSubtasks(taskId, userId);
     res.status(201).json(full);
@@ -266,7 +270,7 @@ app.post('/api/tasks', async (req, res) => {
 app.put('/api/tasks/:id', async (req, res) => {
   const userId = req.session.userId;
   const taskId = Number(req.params.id);
-  const { title, due, remind, status, details, subtasks, priority } = req.body;
+  const { title, due, remind, status, details, subtasks, priority, groups } = req.body;
   if (!title || !title.trim()) return res.status(400).json({ error: 'Title is required' });
   if (status === 'Done' && Array.isArray(subtasks) && subtasks.some(s => !s.done))
     return res.status(400).json({ error: 'Finish all subtasks before marking this task Done.' });
@@ -311,6 +315,7 @@ app.put('/api/tasks/:id', async (req, res) => {
         );
       }
     }
+    if (Array.isArray(groups)) await syncTaskGroups(conn, taskId, userId, groups.map(Number).filter(Number.isInteger));
     await conn.commit();
     const full = await fetchTaskWithSubtasks(taskId, userId);
     res.json(full);
@@ -532,6 +537,147 @@ app.put('/api/notes', async (req, res) => {
   }
 });
 
+// ---------- Groups: shared calendars ----------
+const h = fn => (req, res) => fn(req, res).catch(err => {
+  console.error(err);
+  res.status(500).json({ error: 'Something went wrong' });
+});
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+async function isMember(groupId, userId) {
+  const [[m]] = await pool.query('SELECT 1 AS ok FROM group_members WHERE group_id=? AND user_id=?', [groupId, userId]);
+  return !!m;
+}
+async function groupFor(groupId, userId) {
+  const [[g]] = await pool.query(
+    `SELECT g.id, g.name, g.owner_id, g.invite_code,
+            (SELECT COUNT(*) FROM group_members WHERE group_id = g.id) AS members
+       FROM friend_groups g JOIN group_members m ON m.group_id = g.id AND m.user_id = ?
+      WHERE g.id = ?`, [userId, groupId]);
+  return g ? { id: g.id, name: g.name, isOwner: g.owner_id === userId, code: g.invite_code, members: Number(g.members) } : null;
+}
+// Leaving or being removed takes that person's shared tasks off the group right away
+async function removeMember(groupId, userId) {
+  await pool.query(
+    'DELETE gt FROM group_tasks gt JOIN tasks t ON t.id = gt.task_id WHERE gt.group_id=? AND t.user_id=?', [groupId, userId]);
+  await pool.query('DELETE FROM group_members WHERE group_id=? AND user_id=?', [groupId, userId]);
+}
+// Replace which groups a task is shared with (only groups the owner belongs to)
+async function syncTaskGroups(conn, taskId, userId, groupIds) {
+  await conn.query('DELETE FROM group_tasks WHERE task_id=?', [taskId]);
+  if (!groupIds.length) return;
+  const [ok] = await conn.query('SELECT group_id FROM group_members WHERE user_id=? AND group_id IN (?)', [userId, groupIds]);
+  for (const r of ok) await conn.query('INSERT INTO group_tasks (group_id, task_id) VALUES (?, ?)', [r.group_id, taskId]);
+}
+
+app.use('/api/groups', requireAuth);
+
+app.get('/api/groups', h(async (req, res) => {
+  const [rows] = await pool.query(
+    `SELECT g.id FROM friend_groups g JOIN group_members m ON m.group_id = g.id
+      WHERE m.user_id = ? ORDER BY g.created_at, g.id`, [req.session.userId]);
+  res.json(await Promise.all(rows.map(r => groupFor(r.id, req.session.userId))));
+}));
+
+app.post('/api/groups', h(async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  if (!name || name.length > 100) return res.status(400).json({ error: 'Please enter a group name.' });
+  const uid = req.session.userId;
+  for (let i = 0; i < 3; i++) {
+    const code = crypto.randomBytes(4).toString('hex').toUpperCase();
+    try {
+      const [r] = await pool.query('INSERT INTO friend_groups (name, invite_code, owner_id) VALUES (?, ?, ?)', [name, code, uid]);
+      await pool.query('INSERT INTO group_members (group_id, user_id) VALUES (?, ?)', [r.insertId, uid]);
+      return res.status(201).json(await groupFor(r.insertId, uid));
+    } catch (err) { if (err.code !== 'ER_DUP_ENTRY') throw err; }
+  }
+  res.status(500).json({ error: 'Could not create the group.' });
+}));
+
+app.post('/api/groups/join', h(async (req, res) => {
+  const code = String(req.body.code || '').trim().toUpperCase();
+  const [[g]] = await pool.query('SELECT id FROM friend_groups WHERE invite_code=?', [code]);
+  if (!g) return res.status(404).json({ error: 'Invite code not found.' });
+  await pool.query('INSERT IGNORE INTO group_members (group_id, user_id) VALUES (?, ?)', [g.id, req.session.userId]);
+  res.json(await groupFor(g.id, req.session.userId));
+}));
+
+app.post('/api/groups/:id/leave', h(async (req, res) => {
+  const gid = Number(req.params.id), uid = req.session.userId;
+  const g = await groupFor(gid, uid);
+  if (!g) return res.status(404).json({ error: 'Group not found.' });
+  if (g.isOwner) return res.status(400).json({ error: 'The creator can’t leave. Delete the group instead.' });
+  await removeMember(gid, uid);
+  res.status(204).end();
+}));
+
+app.delete('/api/groups/:id', h(async (req, res) => {
+  const g = await groupFor(Number(req.params.id), req.session.userId);
+  if (!g || !g.isOwner) return res.status(404).json({ error: 'Group not found.' });
+  await pool.query('DELETE FROM friend_groups WHERE id=?', [g.id]);
+  res.status(204).end();
+}));
+
+app.delete('/api/groups/:id/members/:userId', h(async (req, res) => {
+  const gid = Number(req.params.id), target = Number(req.params.userId);
+  const g = await groupFor(gid, req.session.userId);
+  if (!g || !g.isOwner) return res.status(403).json({ error: 'Only the creator can remove members.' });
+  if (target === req.session.userId) return res.status(400).json({ error: 'You can’t remove yourself.' });
+  await removeMember(gid, target);
+  res.status(204).end();
+}));
+
+// Everything a group's calendar shows. Members only.
+app.get('/api/groups/:id/calendar', h(async (req, res) => {
+  const gid = Number(req.params.id);
+  if (!(await isMember(gid, req.session.userId))) return res.status(404).json({ error: 'Group not found.' });
+  const [members] = await pool.query(
+    'SELECT u.id, u.name FROM group_members m JOIN users u ON u.id = m.user_id WHERE m.group_id=? ORDER BY m.joined_at, u.id', [gid]);
+  const [tasks] = await pool.query(
+    `SELECT t.id, t.title, t.due_date, t.status, t.details, t.user_id
+       FROM group_tasks gt JOIN tasks t ON t.id = gt.task_id
+      WHERE gt.group_id=? AND t.deleted_at IS NULL AND t.due_date IS NOT NULL`, [gid]);
+  const [events] = await pool.query(
+    'SELECT id, title, due_date, details, created_by FROM group_events WHERE group_id=?', [gid]);
+  res.json({
+    members,
+    tasks: tasks.map(t => ({ id: t.id, title: t.title, due: t.due_date, status: t.status, details: t.details || '', ownerId: t.user_id })),
+    events: events.map(e => ({ id: e.id, title: e.title, due: e.due_date, details: e.details || '', createdBy: e.created_by })),
+  });
+}));
+
+// Group events: any member can add, edit or delete
+function eventInput(req, res) {
+  const title = String(req.body.title || '').trim();
+  const due = req.body.due;
+  if (!title || title.length > 255) { res.status(400).json({ error: 'Please enter a title.' }); return null; }
+  if (typeof due !== 'string' || !DATE_RE.test(due)) { res.status(400).json({ error: 'Please pick a date.' }); return null; }
+  return { title, due, details: String(req.body.details || '') };
+}
+app.post('/api/groups/:id/events', h(async (req, res) => {
+  const gid = Number(req.params.id);
+  if (!(await isMember(gid, req.session.userId))) return res.status(404).json({ error: 'Group not found.' });
+  const e = eventInput(req, res); if (!e) return;
+  const [r] = await pool.query('INSERT INTO group_events (group_id, created_by, title, due_date, details) VALUES (?,?,?,?,?)',
+    [gid, req.session.userId, e.title, e.due, e.details]);
+  res.status(201).json({ id: r.insertId });
+}));
+app.put('/api/groups/:id/events/:eid', h(async (req, res) => {
+  const gid = Number(req.params.id);
+  if (!(await isMember(gid, req.session.userId))) return res.status(404).json({ error: 'Group not found.' });
+  const e = eventInput(req, res); if (!e) return;
+  const [r] = await pool.query('UPDATE group_events SET title=?, due_date=?, details=? WHERE id=? AND group_id=?',
+    [e.title, e.due, e.details, Number(req.params.eid), gid]);
+  if (!r.affectedRows) return res.status(404).json({ error: 'Event not found.' });
+  res.json({ ok: true });
+}));
+app.delete('/api/groups/:id/events/:eid', h(async (req, res) => {
+  const gid = Number(req.params.id);
+  if (!(await isMember(gid, req.session.userId))) return res.status(404).json({ error: 'Group not found.' });
+  await pool.query('DELETE FROM group_events WHERE id=? AND group_id=?', [Number(req.params.eid), gid]);
+  res.status(204).end();
+}));
+
 // Health check
 app.get('/api/health', async (req, res) => {
   try {
@@ -596,6 +742,36 @@ async function ensureTables() {
     done          TINYINT(1) NOT NULL DEFAULT 0,
     sort_order    INT NOT NULL DEFAULT 0,
     FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`);
+
+  // "groups" is a reserved word in MySQL 8, so the table is friend_groups
+  await pool.query(`CREATE TABLE IF NOT EXISTS friend_groups (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    invite_code VARCHAR(16) NOT NULL UNIQUE,
+    owner_id INT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS group_members (
+    group_id INT NOT NULL, user_id INT NOT NULL,
+    joined_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (group_id, user_id),
+    FOREIGN KEY (group_id) REFERENCES friend_groups(id) ON DELETE CASCADE,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS group_tasks (
+    group_id INT NOT NULL, task_id INT NOT NULL,
+    PRIMARY KEY (group_id, task_id),
+    FOREIGN KEY (group_id) REFERENCES friend_groups(id) ON DELETE CASCADE,
+    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS group_events (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    group_id INT NOT NULL, created_by INT NULL,
+    title VARCHAR(255) NOT NULL, due_date DATE NOT NULL, details TEXT NULL,
+    FOREIGN KEY (group_id) REFERENCES friend_groups(id) ON DELETE CASCADE,
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
   ) ENGINE=InnoDB`);
 }
 

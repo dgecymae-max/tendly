@@ -1045,3 +1045,40 @@ html[data-theme="light"] .right-panel{background:var(--panel);}
 
 .btn-new{box-shadow:none;}
 .btn-new:hover{transform:none;}
+
+/* ---------- Group tabs ---------- */
+.tabs{display:flex; gap:6px; margin:-4px 0 20px; overflow-x:auto; padding-bottom:2px;}
+.tab{
+  flex-shrink:0; padding:7px 14px; border-radius:8px; cursor:pointer; white-space:nowrap;
+  background:var(--panel-2); border:1px solid var(--border-soft); color:var(--text-dim);
+  font-family:var(--font-display); font-size:13px; font-weight:600;
+}
+.tab:hover{border-color:var(--brand-teal); color:var(--brand-teal);}
+.tab.active{background:var(--brand-gradient); border-color:transparent; color:#fff;}
+.tab-add{border-style:dashed;}
+
+.group-head{display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;}
+.group-head h2{margin:0; font-size:15px; font-weight:700;}
+.group-actions{display:flex; gap:6px; flex-wrap:wrap;}
+.gh-btn{
+  padding:6px 11px; border-radius:7px; cursor:pointer; font-family:inherit; font-size:12px; font-weight:600;
+  background:var(--panel-2); border:1px solid var(--border-soft); color:var(--text-dim);
+}
+.gh-btn:hover{border-color:var(--brand-teal); color:var(--brand-teal);}
+.group-legend{display:flex; flex-wrap:wrap; gap:8px 14px; margin-bottom:14px;}
+.gl-item{display:inline-flex; align-items:center; gap:4px; font-size:12.5px; color:var(--text-dim);}
+.gl-item label{display:inline-flex; align-items:center; gap:6px; cursor:pointer;}
+.gl-item input{accent-color:var(--brand-teal);}
+.gl-dot{width:10px; height:10px; border-radius:50%;}
+.gl-remove{background:none; border:none; color:var(--text-faint); cursor:pointer; font-size:12px; padding:2px 4px; border-radius:4px;}
+.gl-remove:hover{background:var(--red-soft); color:var(--red);}
+.group-btn{width:100%; padding:10px; border-radius:8px; border:none; cursor:pointer; font-weight:700; font-size:13px;}
+
+.share-list{display:flex; flex-direction:column; gap:6px;}
+.share-row{
+  display:flex !important; align-items:center; gap:8px; margin:0 !important; padding:8px 10px; cursor:pointer;
+  background:var(--panel); border:1px solid var(--border); border-radius:7px; font-size:12.5px; color:var(--text) !important;
+}
+.share-row input{width:16px; height:16px; accent-color:var(--brand-teal); flex-shrink:0;}
+
+.group-mode #boardSection, .group-mode #overviewSection{display:none;}

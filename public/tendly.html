@@ -81,8 +81,25 @@
         </div>
       </div>
 
+      <!-- Group tabs -->
+      <div class="tabs" id="tabsRow"></div>
+
+      <!-- Group calendar -->
+      <div class="section" id="groupSection" style="display:none">
+        <div class="group-head">
+          <h2 id="groupTitle"></h2>
+          <div class="group-actions">
+            <button class="gh-btn" id="groupEventBtn" type="button">+ Event</button>
+            <button class="gh-btn" id="groupInviteBtn" type="button">🔗 Invite</button>
+            <button class="gh-btn" id="groupLeaveBtn" type="button">🚪 Leave</button>
+          </div>
+        </div>
+        <div class="group-legend" id="groupLegend"></div>
+        <div id="groupCal"></div>
+      </div>
+
       <!-- Board -->
-      <div class="section">
+      <div class="section" id="boardSection">
         <div class="section-head" data-target="activeBody">
           <span class="chev">▾</span>
           <span class="bar"></span>
@@ -280,6 +297,34 @@
   </div>
 </div>
 
+<!-- Groups: create / join -->
+<div class="modal-overlay" id="groupOverlay">
+  <div class="modal">
+    <div class="modal-head"><h3>Groups</h3><button class="modal-delete" id="gpClose" type="button">✕ Close</button></div>
+    <div class="field"><label>Create a group</label><input id="gp_name" maxlength="100" placeholder="e.g. Weekend crew"></div>
+    <button class="btn-save group-btn" id="gp_create" type="button">Create group</button>
+    <div class="field" style="margin-top:20px"><label>Or join with an invite code</label><input id="gp_code" maxlength="20" placeholder="e.g. 9F3A1C7B"></div>
+    <button class="btn-cancel group-btn" id="gp_join" type="button">Join group</button>
+  </div>
+</div>
+
+<!-- Group event window -->
+<div class="modal-overlay" id="eventOverlay">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="eventModalTitle">New event</h3>
+      <button class="modal-delete" id="eventDeleteBtn" type="button" style="display:none">✕ Delete event</button>
+    </div>
+    <div class="field"><label>Title</label><input id="ev_title" placeholder="e.g. Game night"></div>
+    <div class="field"><label>Date</label><input id="ev_due" type="date"></div>
+    <div class="field"><label>Details</label><textarea id="ev_details" rows="3" placeholder="Where, what to bring…"></textarea></div>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="eventCancel" type="button">Cancel</button>
+      <button class="btn-save" id="eventSave" type="button">Save event</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modalOverlay">
   <div class="modal">
     <div class="modal-head">
@@ -315,6 +360,11 @@
         <option value="Medium" selected>Medium</option>
         <option value="Low">Low</option>
       </select>
+    </div>
+
+    <div class="field" id="shareField" style="display:none">
+      <label>Share with</label>
+      <div class="share-list" id="shareList"></div>
     </div>
 
     <div class="field remind-field">
@@ -675,12 +725,14 @@
       </select>`;
   }
 
-  // The big month calendar: every task sits on its due date
+  // The big month calendar: every task sits on its due date.
+  // With `opts` it draws a group calendar instead (member colours, not draggable).
   const BC_DOW = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
   const BC_MAX_CHIPS = 3;
   function isoOf(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
 
-  function buildBigCalendar(list){
+  function buildBigCalendar(list, opts){
+    const g = !!opts; // group mode: member colours, not draggable
     const wrap = document.createElement('div');
     wrap.className = 'big-cal';
 
@@ -700,8 +752,9 @@
       // unfinished tasks first, finished ones last
       const dayTasks = (byDate[iso] || []).slice().sort((a,b)=> ((a.status==='Done') - (b.status==='Done')) || (rankOf(a) - rankOf(b)));
       const chips = dayTasks.slice(0, BC_MAX_CHIPS).map(t=>`
-        <button class="bc-chip ${t.status==='Done'?'done':''}" data-id="${t.id}" type="button" ${t.status==='Done'?'':'draggable="true"'}
-                style="--c:${statusColor(t.status)}" title="${escapeHtml(t.title)}">
+        <button class="bc-chip ${t.status==='Done'?'done':''}" data-id="${t.id}" ${g?`data-gitem="${t.kind}:${t.id}"`:''} type="button"
+                ${(g||t.status==='Done')?'':'draggable="true"'}
+                style="--c:${g?opts.color(t):statusColor(t.status)}" title="${escapeHtml(t.title)}">
           <span class="bc-chip-text">${escapeHtml(t.title)}</span>
         </button>`).join('');
       const more = dayTasks.length>BC_MAX_CHIPS
@@ -816,6 +869,7 @@
       box.appendChild(item);
     });
     // new tasks can't be given a date that has already passed
+    document.getElementById('dayAddBtn').textContent = '+ New task on this day';
     document.getElementById('dayAddBtn').style.display = iso >= todayISO ? '' : 'none';
     dayOverlay.classList.add('open');
   }
@@ -827,11 +881,13 @@
     const item = e.target.closest('.agenda-item');
     if(!item) return;
     closeDay();
-    openView(Number(item.dataset.id));
+    if(item.dataset.gitem) openGroupItem(item.dataset.gitem);
+    else openView(Number(item.dataset.id));
   });
   document.getElementById('dayAddBtn').addEventListener('click', ()=>{
     const iso = dayISO;
     closeDay();
+    if(activeTab !== 'me'){ openEventModal(null, iso); return; }
     openModal(null);
     if(iso) document.getElementById('f_due').value = iso; // pre-fill the chosen day
   });
@@ -1145,6 +1201,7 @@
       document.getElementById('f_remind').value = t.remind || '';
       document.getElementById('f_details').value = t.details || '';
       modalSubtasks = t.subtasks.map(s=>({...s}));
+      modalShare = new Set(t.groups || []);
     } else {
       document.getElementById('f_title').value = '';
       document.getElementById('f_due').value = todayISO;
@@ -1154,10 +1211,12 @@
       document.getElementById('f_remind').value = '';
       document.getElementById('f_details').value = '';
       modalSubtasks = [];
+      modalShare = new Set();
     }
     document.getElementById('f_due').min = todayISO; // greys out past days in the date picker
     renderSubtaskList();
     syncRemindDisplay();
+    renderShareList();
     document.getElementById('remindPicker').classList.remove('open');
     overlay.classList.add('open');
     document.getElementById('f_title').focus();
@@ -1185,6 +1244,7 @@
     }
     const payload = {
       title, due, status, remind, details, priority,
+      groups: [...modalShare],
       subtasks: modalSubtasks.map(s=>({title:s.title, done:s.done}))
     };
 
@@ -1201,6 +1261,7 @@
       }
       clearConnectionError();
       closeModal();
+      if(activeTab!=='me') await loadGroupData(); // keep an open group calendar in sync
       render();
       checkReminders(); // a reminder set for "now" or earlier fires right away
     } catch(err){
@@ -1268,9 +1329,13 @@
       return;
     }
     const bcChip = e.target.closest('.bc-chip');
-    if(bcChip){ openView(Number(bcChip.dataset.id)); return; }
+    if(bcChip){
+      if(bcChip.dataset.gitem) openGroupItem(bcChip.dataset.gitem);
+      else openView(Number(bcChip.dataset.id));
+      return;
+    }
     const bcDay = e.target.closest('.bc-day');
-    if(bcDay){ openDay(bcDay.dataset.date); return; }
+    if(bcDay){ activeTab==='me' ? openDay(bcDay.dataset.date) : openGroupDay(bcDay.dataset.date); return; }
 
     // switch between card view and the full-screen calendar
     const viewBtn = e.target.closest('.view-btn');
@@ -1431,6 +1496,7 @@
   function openView(taskId){
     const t = tasks.find(x=>x.id===taskId);
     if(!t) return;
+    document.getElementById('viewEditBtn').style.display = '';
     viewingId = taskId;
     document.getElementById('viewTitle').textContent = t.title;
 
@@ -1925,9 +1991,256 @@
     renderCalendar();
   });
 
+  // ---------- Groups: shared calendars ----------
+  const MEMBER_COLORS = ['#3d6bff','#1ee8d2','#ffd23f','#ff6b57','#b36bff','#ff8fd1','#7ddc5a','#ff9a3d'];
+  let groups = [];            // groups I belong to
+  let activeTab = 'me';       // 'me' or a group id
+  let groupData = null;       // { members, tasks, events } for the open group
+  let hiddenMembers = new Set();
+  let modalShare = new Set(); // group ids ticked in the task window
+  let editingEventId = null;
+  let pendingJoin = new URLSearchParams(location.search).get('join');
+
+  async function api(method, url, body){
+    const res = await apiFetch(API_BASE+url, {
+      method, headers:{'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : undefined
+    });
+    const data = await res.json().catch(()=>({}));
+    if(!res.ok) throw new Error(data.error || 'Request failed');
+    return data;
+  }
+  const curGroup = ()=> groups.find(g=>g.id===activeTab);
+  function memberColor(uid){
+    const i = groupData ? groupData.members.findIndex(m=>m.id===uid) : 0;
+    return MEMBER_COLORS[(i<0 ? 0 : i) % MEMBER_COLORS.length];
+  }
+  function memberName(uid){
+    const m = groupData && groupData.members.find(x=>x.id===uid);
+    return m ? m.name : 'Former member';
+  }
+
+  async function loadGroups(){ try{ groups = await api('GET','/groups'); }catch(e){ groups = []; } }
+  async function loadGroupData(){
+    try{ groupData = await api('GET','/groups/'+activeTab+'/calendar'); }
+    catch(err){ activeTab = 'me'; groupData = null; showNotice(err.message); }
+  }
+  async function openTab(id){
+    activeTab = id; hiddenMembers = new Set(); groupData = null;
+    if(id!=='me') await loadGroupData();
+    render();
+  }
+  async function afterGroupChange(){
+    await loadGroups(); activeTab = 'me'; groupData = null;
+    try{ tasks = await apiGetTasks(); }catch(e){}
+    render();
+  }
+
+  function renderTabs(){
+    document.getElementById('tabsRow').innerHTML =
+      `<button class="tab ${activeTab==='me'?'active':''}" data-tab="me" type="button">My tasks</button>` +
+      groups.map(g=>`<button class="tab ${activeTab===g.id?'active':''}" data-tab="${g.id}" type="button">${escapeHtml(g.name)}</button>`).join('') +
+      `<button class="tab tab-add" id="addGroupBtn" type="button">+ Group</button>`;
+  }
+
+  function groupItems(){
+    if(!groupData) return [];
+    return [
+      ...groupData.tasks.map(t=>({kind:'task', id:t.id, title:t.title, due:t.due, status:t.status, owner:t.ownerId})),
+      ...groupData.events.map(e=>({kind:'event', id:e.id, title:'📌 '+e.title, due:e.due, status:'Not started', owner:e.createdBy})),
+    ].filter(i=>!hiddenMembers.has(i.owner));
+  }
+
+  function renderGroupTab(){
+    const g = curGroup();
+    const box = document.getElementById('groupCal');
+    if(!g || !groupData){ box.innerHTML = '<div class="empty-note">Loading…</div>'; return; }
+    document.getElementById('groupTitle').textContent = g.name;
+    document.getElementById('groupLeaveBtn').textContent = g.isOwner ? '🗑️ Delete group' : '🚪 Leave';
+    document.getElementById('groupLegend').innerHTML = groupData.members.map(m=>`
+      <span class="gl-item">
+        <label><input type="checkbox" data-uid="${m.id}" ${hiddenMembers.has(m.id)?'':'checked'}>
+          <span class="gl-dot" style="background:${memberColor(m.id)}"></span>${escapeHtml(m.name)}${m.id===currentUser.id?' (you)':''}</label>
+        ${g.isOwner && m.id!==currentUser.id ? `<button class="gl-remove" data-uid="${m.id}" type="button" title="Remove from group">✕</button>` : ''}
+      </span>`).join('');
+    box.innerHTML = '';
+    box.appendChild(buildBigCalendar(groupItems(), { color: i=>memberColor(i.owner) }));
+  }
+
+  // Tap a day in a group calendar
+  function openGroupDay(iso){
+    dayISO = iso;
+    const d = new Date(iso+'T00:00:00');
+    document.getElementById('dayTitle').textContent =
+      ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][d.getDay()]+', '+fmtDate(iso);
+    const list = groupItems().filter(i=>i.due===iso);
+    const box = document.getElementById('dayList');
+    box.innerHTML = list.length ? '' : '<div class="empty-note">Nothing scheduled.</div>';
+    list.forEach(i=>{
+      const item = document.createElement('div');
+      item.className = 'agenda-item';
+      item.dataset.gitem = i.kind+':'+i.id;
+      item.innerHTML = `<div class="ai-title">${escapeHtml(i.title)}</div>
+        <div class="ai-status" style="color:${memberColor(i.owner)}">${escapeHtml(memberName(i.owner))} · ${i.kind==='task' ? i.status : 'Group event'}</div>`;
+      box.appendChild(item);
+    });
+    const add = document.getElementById('dayAddBtn');
+    add.textContent = '+ New event on this day'; add.style.display = '';
+    dayOverlay.classList.add('open');
+  }
+
+  function openGroupItem(key){
+    const [kind, rawId] = key.split(':'); const id = Number(rawId);
+    if(kind==='event'){ openEventModal(groupData.events.find(e=>e.id===id)); return; }
+    const t = groupData.tasks.find(x=>x.id===id);
+    if(!t) return;
+    if(t.ownerId===currentUser.id){ openView(id); return; }   // my own task: normal details window
+    // a friend's task: read-only
+    document.getElementById('viewTitle').textContent = t.title;
+    document.getElementById('viewBody').innerHTML = `
+      <div class="vw-meta">
+        <span class="status-pill ${statusClass(t.status)} vw-chip">${t.status}</span>
+        <span>👤 ${escapeHtml(memberName(t.ownerId))}</span>
+        <span>📅 Due ${fmtDate(t.due)}</span>
+      </div>
+      <div class="vw-section">
+        <div class="vw-label"><span>DESCRIPTION</span></div>
+        ${t.details ? `<div class="vw-text">${escapeHtml(t.details)}</div>` : '<div class="vw-empty">No description</div>'}
+      </div>`;
+    document.getElementById('viewEditBtn').style.display = 'none';
+    viewingId = null;
+    viewOverlay.classList.add('open');
+  }
+
+  // Group events (any member can edit)
+  const eventOverlay = document.getElementById('eventOverlay');
+  function openEventModal(ev, iso){
+    editingEventId = ev ? ev.id : null;
+    document.getElementById('eventModalTitle').textContent = ev ? 'Edit event' : 'New event';
+    document.getElementById('eventDeleteBtn').style.display = ev ? '' : 'none';
+    document.getElementById('ev_title').value = ev ? ev.title : '';
+    document.getElementById('ev_due').value = ev ? ev.due : (iso || todayISO);
+    document.getElementById('ev_details').value = ev ? ev.details : '';
+    eventOverlay.classList.add('open');
+    document.getElementById('ev_title').focus();
+  }
+  const closeEventModal = ()=>{ eventOverlay.classList.remove('open'); editingEventId = null; };
+  document.getElementById('eventCancel').addEventListener('click', closeEventModal);
+  eventOverlay.addEventListener('click', (e)=>{ if(e.target===eventOverlay) closeEventModal(); });
+  document.getElementById('eventSave').addEventListener('click', async ()=>{
+    const body = {
+      title: document.getElementById('ev_title').value.trim(),
+      due: document.getElementById('ev_due').value,
+      details: document.getElementById('ev_details').value.trim()
+    };
+    if(!body.title){ document.getElementById('ev_title').focus(); return; }
+    try{
+      if(editingEventId) await api('PUT', `/groups/${activeTab}/events/${editingEventId}`, body);
+      else await api('POST', `/groups/${activeTab}/events`, body);
+      closeEventModal(); await loadGroupData(); render();
+    }catch(err){ showNotice(err.message); }
+  });
+  document.getElementById('eventDeleteBtn').addEventListener('click', async ()=>{
+    const ok = await askConfirm({ title:'Delete event?', message:'This removes the event for everyone in the group.', confirmText:'Delete', icon:'🗑️' });
+    if(!ok) return;
+    try{ await api('DELETE', `/groups/${activeTab}/events/${editingEventId}`); closeEventModal(); await loadGroupData(); render(); }
+    catch(err){ showNotice(err.message); }
+  });
+
+  // Tabs, create / join window, invite, leave, legend
+  const groupOverlay = document.getElementById('groupOverlay');
+  document.getElementById('tabsRow').addEventListener('click', (e)=>{
+    const tab = e.target.closest('.tab[data-tab]');
+    if(tab){ const v = tab.dataset.tab; openTab(v==='me' ? 'me' : Number(v)); return; }
+    if(e.target.closest('#addGroupBtn')){ groupOverlay.classList.add('open'); document.getElementById('gp_name').focus(); }
+  });
+  document.getElementById('gpClose').addEventListener('click', ()=> groupOverlay.classList.remove('open'));
+  groupOverlay.addEventListener('click', (e)=>{ if(e.target===groupOverlay) groupOverlay.classList.remove('open'); });
+
+  async function enterGroup(g){
+    await loadGroups();
+    groupOverlay.classList.remove('open');
+    document.getElementById('gp_name').value = ''; document.getElementById('gp_code').value = '';
+    await openTab(g.id);
+  }
+  document.getElementById('gp_create').addEventListener('click', async ()=>{
+    const name = document.getElementById('gp_name').value.trim();
+    if(!name){ document.getElementById('gp_name').focus(); return; }
+    try{ await enterGroup(await api('POST','/groups',{name})); }catch(err){ showNotice(err.message); }
+  });
+  document.getElementById('gp_join').addEventListener('click', async ()=>{
+    const code = document.getElementById('gp_code').value.trim();
+    if(!code){ document.getElementById('gp_code').focus(); return; }
+    try{ await enterGroup(await api('POST','/groups/join',{code})); }catch(err){ showNotice(err.message); }
+  });
+
+  document.getElementById('groupEventBtn').addEventListener('click', ()=> openEventModal(null, todayISO));
+  document.getElementById('groupInviteBtn').addEventListener('click', async ()=>{
+    const g = curGroup(); if(!g) return;
+    const link = location.origin + location.pathname + '?join=' + g.code;
+    try{ await navigator.clipboard.writeText(link); showNotice('Invite link copied. Code: '+g.code, '🔗'); }
+    catch(e){ showNotice('Invite code: '+g.code, '🔗'); }
+  });
+  document.getElementById('groupLeaveBtn').addEventListener('click', async ()=>{
+    const g = curGroup(); if(!g) return;
+    const ok = await askConfirm({
+      title: g.isOwner ? 'Delete group?' : 'Leave group?',
+      message: g.isOwner ? '“'+g.name+'” and its events will be deleted for everyone.'
+                         : 'Your shared tasks will be removed from “'+g.name+'” right away.',
+      confirmText: g.isOwner ? 'Delete group' : 'Leave', icon:'🚪'
+    });
+    if(!ok) return;
+    try{
+      if(g.isOwner) await api('DELETE','/groups/'+g.id); else await api('POST','/groups/'+g.id+'/leave');
+      await afterGroupChange();
+    }catch(err){ showNotice(err.message); }
+  });
+  document.getElementById('groupLegend').addEventListener('change', (e)=>{
+    if(!e.target.matches('input[data-uid]')) return;
+    const uid = Number(e.target.dataset.uid);
+    if(e.target.checked) hiddenMembers.delete(uid); else hiddenMembers.add(uid);
+    render();
+  });
+  document.getElementById('groupLegend').addEventListener('click', async (e)=>{
+    const btn = e.target.closest('.gl-remove'); if(!btn) return;
+    const uid = Number(btn.dataset.uid);
+    const ok = await askConfirm({ title:'Remove member?', message: memberName(uid)+' and their shared tasks will be removed from this group.', confirmText:'Remove', icon:'⚠️' });
+    if(!ok) return;
+    try{ await api('DELETE', `/groups/${activeTab}/members/${uid}`); await loadGroups(); await loadGroupData(); render(); }
+    catch(err){ showNotice(err.message); }
+  });
+
+  // "Share with" list inside the task window
+  function renderShareList(){
+    document.getElementById('shareField').style.display = groups.length ? '' : 'none';
+    document.getElementById('shareList').innerHTML = groups.map(g=>`
+      <label class="share-row"><input type="checkbox" data-gid="${g.id}" ${modalShare.has(g.id)?'checked':''}> ${escapeHtml(g.name)}</label>`).join('');
+  }
+  document.getElementById('shareList').addEventListener('change', (e)=>{
+    if(!e.target.matches('input[data-gid]')) return;
+    const id = Number(e.target.dataset.gid);
+    if(e.target.checked) modalShare.add(id); else modalShare.delete(id);
+  });
+
+  // Join from an invite link (?join=CODE), once signed in
+  async function consumeJoin(){
+    if(!pendingJoin) return;
+    const code = pendingJoin; pendingJoin = null;
+    history.replaceState(null, '', location.pathname);
+    try{
+      const g = await api('POST','/groups/join',{code});
+      await loadGroups(); await openTab(g.id);
+      showNotice('Joined “'+g.name+'”.', '🎉');
+    }catch(err){ showNotice(err.message); }
+  }
+
   // ---------- Master render ----------
   function render(){
-    renderBoard();
+    renderTabs();
+    const gm = activeTab !== 'me';
+    document.getElementById('groupSection').style.display = gm ? '' : 'none';
+    document.getElementById('mainWrap').classList.toggle('group-mode', gm);
+    if(gm){ document.getElementById('mainWrap').classList.add('calendar-mode'); renderGroupTab(); }
+    else renderBoard();
     renderCalendar();
     renderAgenda();
     renderNotifications();
@@ -2005,12 +2318,15 @@
     currentUser = null;
     tasks = [];
     trash = [];
+    groups = []; activeTab = 'me'; groupData = null;
     notesLoaded = false; notesDirty = false; clearTimeout(notesTimer);
     notesInput.value = ''; notesInput.disabled = true; setNotesStatus('');
     searchTerm = '';
     document.getElementById('searchInput').value = '';
     selectedDate = todayISO;
     closeModal();
+    eventOverlay.classList.remove('open');
+    groupOverlay.classList.remove('open');
     dueToast.classList.remove('show');
     desktopNotified = false;
     clearConnectionError();
@@ -2092,6 +2408,7 @@
       loaded = true;
       await refreshTrash();
       loadNotes();
+      await loadGroups();
     } catch(err){
       tasks = [];
       trash = [];
@@ -2100,6 +2417,7 @@
     render();
     if(loaded) announceDueToday(); // toast + (if allowed) desktop notification
     if(loaded) checkReminders();   // any reminder whose time has already arrived
+    if(loaded) await consumeJoin();
   }
   bootstrap();
 })();
