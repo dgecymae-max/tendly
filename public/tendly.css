@@ -3,11 +3,8 @@
 /* ==========================================================================
    Tendly — design tokens
    Dark is the default theme; [data-theme="light"] on <html> overrides below.
-   The sidebar uses the same gradient in BOTH themes (see the --sb-* tokens).
    ========================================================================== */
 :root{
-  --logo-icon: url("tendly-icon.png");
-
   /* fonts: Inter for body text, Poppins for headings, buttons and the calendar */
   --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-display: "Poppins", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -39,28 +36,21 @@
   --gray: #7a8cad;
   --gray-soft: rgba(122,140,173,0.18);
 
-  /* sidebar: same blue-to-teal gradient in BOTH themes */
-  --sb-bg: linear-gradient(180deg, #2a55ff 0%, #00b3a3 100%);
-  --sb-solid: #2a55ff;
-  --sb-border: transparent;
-  --sb-fg: rgba(255,255,255,0.85);
-
   --glow: rgba(61,107,255,0.40);
   --shadow: 0 10px 30px rgba(0,0,0,0.35);
   --radius: 10px;
-  --sidebar-w: 64px;
   --right-w: 340px;
 }
 
 html[data-theme="light"]{
   /* surfaces: cool blue-tinted canvas with crisp white panels */
-  --bg: #eaf1ff;
+  --bg: #f4f7fd;
   --panel: #ffffff;
-  --panel-2: #f3f7ff;
+  --panel-2: #f6f8fd;
   --card: #ffffff;
   --card-hover: #f0f5ff;
-  --border: #cddcfb;
-  --border-soft: #dde8fd;
+  --border: #dbe4f5;
+  --border-soft: #e6edf9;
 
   /* text: deep navy */
   --text: #0a1a3f;
@@ -116,32 +106,9 @@ img, svg{max-width:100%;}
 /* ---------- Shell ---------- */
 .shell{
   display:grid;
-  grid-template-columns: var(--sidebar-w) minmax(0,1fr);
+  grid-template-columns: minmax(0,1fr);
   min-height:100vh;
   min-height:100dvh;
-}
-
-/* ---------- Sidebar (logo strip, same gradient in both themes) ---------- */
-.sidebar{
-  background:var(--sb-bg);
-  border-right:1px solid var(--sb-border);
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  padding:16px 0;
-  position:sticky;
-  top:0;
-  height:100vh;
-  height:100dvh;
-  z-index:30;
-  gap:18px;
-}
-.sidebar .logo{
-  width:36px;height:36px;border-radius:9px;
-  background-image: var(--logo-icon);
-  background-size: cover;
-  background-position:center;
-  flex-shrink:0;
 }
 
 /* ---------- Main wrap: content + calendar ---------- */
@@ -678,10 +645,8 @@ html[data-theme="light"] .modal-overlay{ background:rgba(16,30,75,0.38); }
   .tagline{display:none;}
 }
 
-/* Phones: sidebar is hidden, the bell lives in the top bar */
+/* Phones */
 @media (max-width:720px){
-  .shell{grid-template-columns:minmax(0,1fr);}
-  .sidebar{display:none;}
 
   /* the due-today panel spans the controls row instead of floating off-screen */
   .topbar .right-controls{position:relative;}
@@ -824,8 +789,6 @@ html[data-theme="light"] .auth-overlay{
 /* Tendly icon next to the name in the top bar */
 .brand-icon{width:28px; height:28px; border-radius:7px; object-fit:cover; flex-shrink:0;}
 
-/* Logo lives in the top bar and the browser tab, not the sidebar */
-.sidebar .logo{display:none;}
 
 /* Overview bars: the coloured fill is a <span>, which ignores width unless it is a block */
 .legend-row .fill{display:block;}
@@ -1046,3 +1009,39 @@ html[data-theme="light"] .notes-card{box-shadow:0 1px 2px rgba(10,26,63,0.04), 0
   .notes-card{padding:14px;}
   .notes-card textarea{font-size:16px;}
 }
+
+/* ==========================================================================
+   Cleaner look: flat backgrounds, fewer effects, consistent sizes and spacing
+   ========================================================================== */
+body,
+html[data-theme="light"] body{background:var(--bg);}
+
+.main{padding:22px 32px 64px;}
+.topbar{padding:4px 0 18px; margin-bottom:8px; border-bottom:1px solid var(--border-soft);}
+.profile-btn .avatar{width:38px; height:38px;}          /* same height as the other top-bar controls */
+
+.section{margin-bottom:30px;}
+.section-head{margin-bottom:12px;}
+.section-head .bar{display:none;}                        /* drop the little coloured bar */
+.section-head h2{font-size:15px;}
+.section-head .count{
+  padding:1px 8px; border-radius:10px; font-size:11.5px; color:var(--text-dim);
+  background:var(--panel-2); border:1px solid var(--border-soft);
+}
+
+/* cards: flat, bordered, no coloured strip or heavy shadow */
+.card::before{display:none;}
+.card{padding:16px 18px; box-shadow:none;}
+.card:hover{transform:none; box-shadow:0 4px 14px rgba(0,0,0,0.10);}
+html[data-theme="light"] .card,
+html[data-theme="light"] .overview-box,
+html[data-theme="light"] .stat-tile,
+html[data-theme="light"] .notes-card,
+html[data-theme="light"] .agenda-item,
+html[data-theme="light"] .bc-day{box-shadow:none;}
+html[data-theme="light"] .card:hover{box-shadow:0 4px 14px rgba(20,40,90,0.08);}
+html[data-theme="light"] .overview-box{background:var(--card);}
+html[data-theme="light"] .right-panel{background:var(--panel);}
+
+.btn-new{box-shadow:none;}
+.btn-new:hover{transform:none;}
