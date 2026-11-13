@@ -96,6 +96,10 @@
         </div>
         <div class="group-legend" id="groupLegend"></div>
         <div id="groupCal"></div>
+
+        <!-- NEW: event cards -->
+        <div class="group-head" style="margin-top:26px"><h2>Events</h2></div>
+        <div class="cards" id="groupCards"></div>
       </div>
 
       <!-- Board -->
@@ -1318,6 +1322,14 @@
   });
 
   document.body.addEventListener('click', async (e)=>{
+    // NEW: group event card → open the event editor
+    const evCard = e.target.closest('.event-card');
+    if(evCard && groupData){
+      const ev = groupData.events.find(x=>x.id===Number(evCard.dataset.eventId));
+      if(ev) openEventModal(ev);
+      return;
+    }
+
     // full-screen calendar: month buttons, task chips, day cells (+N more lives inside a day cell)
     const bcNav = e.target.closest('.bc-nav button');
     if(bcNav){
@@ -2064,6 +2076,27 @@
       </span>`).join('');
     box.innerHTML = '';
     box.appendChild(buildBigCalendar(groupItems(), { color: i=>memberColor(i.owner) }));
+
+    // NEW: event cards (respects the member checkboxes), soonest first
+    const evBox = document.getElementById('groupCards');
+    const events = groupData.events
+      .filter(ev=>!hiddenMembers.has(ev.createdBy))
+      .slice()
+      .sort((a,b)=> a.due.localeCompare(b.due));
+    evBox.innerHTML = events.length ? events.map(ev=>`
+      <div class="card event-card" data-event-id="${ev.id}">
+        <div class="dot" style="background:${memberColor(ev.createdBy)}"></div>
+        <h3>📌 ${escapeHtml(ev.title)}</h3>
+        ${ev.details ? `<div class="details-preview">${escapeHtml(ev.details)}</div>` : ''}
+        <div class="meta-row">
+          <div class="due">📅 ${fmtDate(ev.due)}
+            ${ev.due < todayISO ? '<span class="prio prio-Low">Past</span>' : ''}</div>
+        </div>
+        <div class="card-foot">
+          <span class="gl-item"><span class="gl-dot" style="background:${memberColor(ev.createdBy)}"></span>${escapeHtml(memberName(ev.createdBy))}</span>
+        </div>
+      </div>`).join('')
+      : '<div class="empty-note">No events yet. Tap “+ Event” to add one.</div>';
   }
 
   // Tap a day in a group calendar
