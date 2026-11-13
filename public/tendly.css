@@ -1082,3 +1082,159 @@ html[data-theme="light"] .right-panel{background:var(--panel);}
 .share-row input{width:16px; height:16px; accent-color:var(--brand-teal); flex-shrink:0;}
 
 .group-mode #boardSection, .group-mode #overviewSection{display:none;}
+
+/* ==========================================================================
+   Responsive pass (last, so it overrides the earlier rules)
+   Breakpoints: 1920+ ultra-wide · 1280 laptop · 1100 tablet (calendar drawer)
+                900 small tablet · 720 phone · 480 small phone · 360 tiny
+   ========================================================================== */
+:root{ --bc-row-min:96px; }
+
+html,body{max-width:100%;}
+.main, .section, .card, .modal{min-width:0;}
+img, svg, video, canvas{max-width:100%; height:auto;}
+svg{height:auto;}
+.donut-wrap svg{height:150px;}
+
+/* Safe areas (notches, rounded corners, home bar) */
+.main{
+  padding-left:max(32px, env(safe-area-inset-left));
+  padding-right:max(32px, env(safe-area-inset-right));
+  padding-bottom:calc(64px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Ultra-wide: keep the layout from stretching forever */
+@media (min-width:1920px){
+  .shell{max-width:1880px; margin-inline:auto;}
+  .cards{grid-template-columns:repeat(auto-fill, minmax(280px,1fr));}
+}
+
+/* Laptops */
+@media (max-width:1280px){
+  .main{padding-left:max(24px, env(safe-area-inset-left)); padding-right:max(24px, env(safe-area-inset-right));}
+}
+
+/* Tablets (calendar is a drawer below 1100px) */
+@media (max-width:1100px){
+  .topbar{gap:12px;}
+  .topbar .right-controls{flex-wrap:wrap;}
+  .search-box{flex:1 1 220px;}
+  .big-cal{min-height:calc(100dvh - 230px);}
+}
+
+/* Small tablets */
+@media (max-width:900px){
+  .stat-tiles{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .overview-box{gap:24px; justify-content:center;}
+  .legend{min-width:min(280px,100%);}
+  .group-head{align-items:flex-start;}
+}
+
+/* Phones */
+@media (max-width:720px){
+  :root{ --bc-row-min:58px; }
+  .main{
+    padding:14px max(14px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left));
+  }
+  .topbar{padding:2px 0 14px; margin-bottom:6px;}
+  .brand-icon{width:24px; height:24px;}
+  .btn-new, .mobile-toggle{min-height:42px; font-size:13px;}
+  .notif-btn{width:42px; height:42px;}
+  .profile-btn .avatar{width:42px; height:42px;}
+
+  .tabs{
+    margin:0 -14px 16px; padding:0 14px 6px;
+    scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch; scrollbar-width:none;
+  }
+  .tabs::-webkit-scrollbar{display:none;}
+  .tab{scroll-snap-align:start; min-height:40px;}
+
+  .section-head{flex-wrap:wrap; row-gap:8px;}
+  .view-toggle{margin-left:0; width:100%;}
+  .view-btn{flex:1; padding:8px 6px;}
+  .board-tools{gap:8px;}
+  .bt-field{flex:1 1 calc(50% - 8px); justify-content:space-between;}
+  .bt-field select{max-width:none; width:55%; font-size:16px;}
+  .bt-reset{flex:1 1 100%; padding:9px;}
+
+  .card{padding:14px;}
+  .card-foot{flex-wrap:wrap;}
+  .edit-btn{padding:8px 12px;}
+
+  .stat-tiles{grid-template-columns:1fr 1fr;}
+  .donut-wrap{width:130px; height:130px;}
+  .donut-wrap svg{width:130px; height:130px;}
+
+  .group-head{flex-direction:column; align-items:stretch;}
+  .group-actions{display:grid; grid-template-columns:repeat(3,1fr); gap:6px;}
+  .gh-btn{padding:10px 6px; text-align:center;}
+  .group-legend{gap:6px 12px;}
+
+  .bc-head{gap:8px;}
+  .bc-nav button{height:38px; min-width:38px;}
+  .bc-chips{justify-content:flex-start;}
+  .bc-chip{width:9px; height:9px;}
+  .bc-num{min-width:20px; height:20px; font-size:11px;}
+
+  .modal-actions{flex-wrap:wrap;}
+  .modal-head{flex-wrap:wrap;}
+  .trash-actions{width:100%;}
+  .trash-actions button{flex:1;}
+  .confirm-modal{border-radius:16px 16px 0 0;}
+  .toast.remind{bottom:calc(70px + env(safe-area-inset-bottom, 0px));}
+
+  /* iOS zooms into any control under 16px */
+  select.status-pill, .field select, .field input, .field textarea,
+  .rp-time-field select, #searchInput{font-size:16px;}
+  select.status-pill{padding:7px 10px;}
+}
+
+/* Small phones */
+@media (max-width:480px){
+  .breadcrumb{font-size:15px;}
+  .stat-tile .sv{font-size:20px;}
+  .stat-tile .sl{font-size:11px;}
+  .legend-row{gap:8px; font-size:12px;}
+  .legend-row .lname{width:78px;}
+  .rp-time-row{gap:6px;}
+  .rp-ampm{margin-left:0; width:100%;}
+  .rp-ampm-btn{flex:1;}
+  .auth-card{padding:22px 16px 18px; border-radius:14px;}
+  .auth-brand{font-size:24px;}
+  .done-item, .trash-item{flex-wrap:wrap;}
+  .done-reopen{width:100%;}
+}
+
+/* Tiny screens (small Androids, split-screen) */
+@media (max-width:360px){
+  .main{padding-left:max(10px, env(safe-area-inset-left)); padding-right:max(10px, env(safe-area-inset-right));}
+  .tabs{margin:0 -10px 14px; padding:0 10px 6px;}
+  .stat-tiles{grid-template-columns:1fr 1fr; gap:6px;}
+  .group-actions{grid-template-columns:1fr 1fr;}
+  .btn-new, .mobile-toggle{flex:1 1 100%;}
+  .modal{padding:16px 14px calc(16px + env(safe-area-inset-bottom, 0px));}
+  .bc-dow div{font-size:8px;}
+}
+
+/* Phones turned sideways / very short windows */
+@media (max-height:520px) and (orientation:landscape){
+  :root{ --bc-row-min:48px; }
+  .modal{max-height:100vh; max-height:100dvh;}
+  .modal-overlay{align-items:center; padding:8px;}
+  .modal{border-radius:12px; max-width:min(520px,100%);}
+  .big-cal{min-height:0;}
+  .auth-overlay{align-items:flex-start;}
+  .right-panel{padding-top:12px;}
+}
+
+/* Touch screens: comfortable tap targets */
+@media (pointer:coarse){
+  .tab, .gh-btn, .view-btn, .bc-nav button, .cal-nav button, .rp-cal-head button,
+  .done-reopen, .trash-forever, .bt-reset, .edit-btn, .pm-row{min-height:40px;}
+  .cal-nav button, .rp-cal-head button{min-width:40px;}
+  .st-del, .gl-remove, .card-del{min-width:32px; min-height:32px;}
+  .share-row, .subtask-row{min-height:42px;}
+  .switch{width:44px; height:26px; border-radius:13px;}
+  .switch::after{width:20px; height:20px;}
+  .switch[aria-checked="true"]::after{transform:translateX(18px);}
+}
