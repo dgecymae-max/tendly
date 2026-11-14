@@ -124,13 +124,16 @@
             <button class="view-btn" data-view="calendar" type="button" title="Full-screen calendar">📅 Month</button>
           </div>
         </div>
-        <!-- Sort + filters: the controls are built from the FILTERS / SORTS config in the script -->
+        <!-- Filter button: opens the Filter sheet; active filters show as removable chips -->
         <div class="board-tools section-body" id="boardTools">
-          <div class="bt-controls" id="btControls"></div>
-          <div class="bt-summary">
-            <span class="bt-result" id="btResult"></span>
-            <button class="bt-reset" id="toolsReset" type="button" hidden>✕ Reset</button>
-          </div>
+          <button class="bt-filter" id="filterBtn" type="button" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>
+            <span>Filter</span>
+            <span class="bt-badge" id="filterBadge" hidden>0</span>
+          </button>
+          <div class="bt-chips" id="btChips"></div>
+          <button class="bt-reset" id="toolsReset" type="button" hidden>Clear all</button>
+          <span class="bt-result" id="btResult"></span>
         </div>
         <div class="cards section-body" id="activeBody"></div>
       </div>
@@ -199,6 +202,21 @@
       <button class="modal-delete" id="doneClose" type="button">✕ Close</button>
     </div>
     <div id="doneList"></div>
+  </div>
+</div>
+
+<!-- Filter sheet (opened from the Filter button) -->
+<div class="modal-overlay" id="filterOverlay">
+  <div class="modal filter-modal" role="dialog" aria-modal="true" aria-labelledby="filterTitle">
+    <div class="modal-head">
+      <h3 id="filterTitle">Filter</h3>
+      <button class="modal-delete" id="filterClose" type="button">✕ Close</button>
+    </div>
+    <div id="filterBody"></div>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="filterReset" type="button">Reset</button>
+      <button class="btn-save" id="filterApply" type="button">Show tasks</button>
+    </div>
   </div>
 </div>
 
@@ -696,12 +714,12 @@
     try{ localStorage.setItem(TOOLS_KEY, JSON.stringify(tools)); }catch(e){}
   }
 
-  const activeFilterCount = ()=> Object.keys(FILTERS).filter(k=>tools[k]!=='all').length;
+  const activeFilterCount = (s=tools)=> Object.keys(FILTERS).filter(k=>s[k]!=='all').length;
   const toolsActive = ()=> tools.sort!==defaultTools().sort || activeFilterCount()>0;
   function rankOf(t){ return PRIO_RANK[t.priority || 'Medium']; }
 
-  function applyBoardFilters(list){
-    return list.filter(t=> Object.keys(FILTERS).every(k=> tools[k]==='all' || FILTERS[k].match(t, tools[k])));
+  function applyBoardFilters(list, state=tools){
+    return list.filter(t=> Object.keys(FILTERS).every(k=> state[k]==='all' || FILTERS[k].match(t, state[k])));
   }
   function sortTasks(arr){
     const a = arr.slice();
@@ -714,37 +732,88 @@
     return a;
   }
 
-  // Build the toolbar once from the config
-  (function buildToolbar(){
-    const opt = (v,l)=> `<option value="${v}">${l}</option>`;
-    const sort = `<label class="bt-field bt-sort">Sort
-      <select data-tool="sort">${SORTS.map(o=>opt(o.value,o.label)).join('')}</select></label>`;
-    const filters = Object.keys(FILTERS).map(k=>`<label class="bt-field">${FILTERS[k].label}
-      <select data-tool="${k}">${opt('all','All')}${FILTERS[k].options.map(o=>opt(o,o)).join('')}</select></label>`).join('');
-    document.getElementById('btControls').innerHTML = sort + '<span class="bt-divider"></span>' + filters;
-  })();
+  // ---------- Toolbar: Filter button + removable chips ----------
+  const filterBtn = document.getElementById('filterBtn');
+  const sortLabel = ()=> (SORTS.find(o=>o.value===tools.sort) || SORTS[0]).label;
 
-  // Keep the controls in step with the state: values, highlight, result count, reset button
   function syncTools(calMode, shown, total){
-    document.querySelectorAll('#boardTools [data-tool]').forEach(sel=>{
-      const k = sel.dataset.tool;
-      sel.value = tools[k];
-      sel.classList.toggle('is-set', k!=='sort' && tools[k]!=='all');
-    });
-    document.getElementById('btResult').textContent = activeFilterCount() ? `Showing ${shown} of ${total}` : '';
-    document.getElementById('toolsReset').hidden = !toolsActive();
-    document.getElementById('boardTools').classList.toggle('cal', !!calMode); // sorting only matters for cards
+    const n = activeFilterCount();
+    const sortOn = !calMode && tools.sort!==defaultTools().sort; // sorting only matters for cards
+    const badge = document.getElementById('filterBadge');
+    badge.textContent = n; badge.hidden = !n;
+    filterBtn.classList.toggle('is-set', n>0);
+
+    const chips = Object.keys(FILTERS).filter(k=>tools[k]!=='all').map(k=>
+      `<button class="bt-chip" type="button" data-clear="${k}" title="Remove filter">${FILTERS[k].label}: ${escapeHtml(tools[k])} <span aria-hidden="true">✕</span></button>`);
+    if(sortOn) chips.push(`<button class="bt-chip" type="button" data-clear="sort" title="Reset sorting">Sort: ${escapeHtml(sortLabel())} <span aria-hidden="true">✕</span></button>`);
+    document.getElementById('btChips').innerHTML = chips.join('');
+
+    document.getElementById('toolsReset').hidden = chips.length < 2;   // one chip has its own ✕
+    document.getElementById('btResult').textContent = n ? `Showing ${shown} of ${total}` : '';
   }
 
-  document.getElementById('boardTools').addEventListener('change', (e)=>{
-    const k = e.target.dataset && e.target.dataset.tool;
-    if(!k) return;
-    tools[k] = e.target.value;
+  document.getElementById('boardTools').addEventListener('click', (e)=>{
+    const chip = e.target.closest('[data-clear]');
+    if(!chip) return;
+    const k = chip.dataset.clear;
+    tools[k] = defaultTools()[k];
     saveTools(); render();
   });
   document.getElementById('toolsReset').addEventListener('click', ()=>{
     tools = defaultTools();
     saveTools(); render();
+  });
+
+  // ---------- Filter sheet: pick options, then "Show N tasks" ----------
+  const filterOverlay = document.getElementById('filterOverlay');
+  let draft = null; // pending choices while the sheet is open (nothing changes until Apply)
+
+  function chipRow(key, options, current){
+    return options.map(o=>`<button type="button" class="fs-chip ${o.value===current?'active':''}"
+        data-key="${key}" data-value="${escapeHtml(o.value)}" aria-pressed="${o.value===current}">${escapeHtml(o.label)}</button>`).join('');
+  }
+  function renderFilterSheet(){
+    const calMode = viewMode==='calendar';
+    const groups = [];
+    if(!calMode) groups.push(`<div class="fs-group"><div class="fs-label">Sort by</div><div class="fs-chips">${chipRow('sort', SORTS, draft.sort)}</div></div>`);
+    Object.keys(FILTERS).forEach(k=>{
+      const opts = [{value:'all', label:'All'}].concat(FILTERS[k].options.map(o=>({value:o, label:o})));
+      groups.push(`<div class="fs-group"><div class="fs-label">${FILTERS[k].label}</div><div class="fs-chips">${chipRow(k, opts, draft[k])}</div></div>`);
+    });
+    document.getElementById('filterBody').innerHTML = groups.join('');
+    const list = filteredTasks();
+    const n = applyBoardFilters(calMode ? list : list.filter(t=>t.status!=='Done'), draft).length;
+    document.getElementById('filterApply').textContent = `Show ${n} task${n===1 ? '' : 's'}`;
+  }
+  function openFilterSheet(){
+    draft = Object.assign({}, tools);
+    renderFilterSheet();
+    filterOverlay.classList.add('open');
+  }
+  function closeFilterSheet(){ filterOverlay.classList.remove('open'); draft = null; }
+
+  filterBtn.addEventListener('click', openFilterSheet);
+  document.getElementById('filterClose').addEventListener('click', closeFilterSheet);
+  filterOverlay.addEventListener('click', (e)=>{ if(e.target===filterOverlay) closeFilterSheet(); });
+  document.getElementById('filterBody').addEventListener('click', (e)=>{
+    const chip = e.target.closest('.fs-chip');
+    if(!chip || !draft) return;
+    draft[chip.dataset.key] = chip.dataset.value;
+    renderFilterSheet();
+  });
+  document.getElementById('filterReset').addEventListener('click', ()=>{
+    if(!draft) return;
+    const keepSort = viewMode==='calendar' ? tools.sort : defaultTools().sort; // sort isn't shown in calendar view
+    draft = Object.assign(defaultTools(), {sort:keepSort});
+    renderFilterSheet();
+  });
+  document.getElementById('filterApply').addEventListener('click', ()=>{
+    if(!draft) return;
+    tools = Object.assign({}, draft);
+    saveTools(); closeFilterSheet(); render();
+  });
+  document.addEventListener('keydown', (e)=>{
+    if(e.key==='Escape' && filterOverlay.classList.contains('open')) closeFilterSheet();
   });
 
   // ---------- Cards / full-screen calendar switch ----------
@@ -2394,6 +2463,7 @@
     trashOverlay.classList.remove('open');
     viewOverlay.classList.remove('open');
     dayOverlay.classList.remove('open');
+    filterOverlay.classList.remove('open');
     document.getElementById('confirmOverlay').classList.remove('open');
     authOverlay.classList.remove('checking');
     authOverlay.classList.add('open');
