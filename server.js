@@ -64,6 +64,7 @@ function apiDateTimeToDb(v) {
 }
 
 const PRIORITIES = ['Low', 'Medium', 'High'];
+const THEMES = ['light', 'dark'];
 
 // Only returns the task if it belongs to this user
 async function fetchTaskWithSubtasks(taskId, userId) {
@@ -147,7 +148,7 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
     if (Number(c) === 1) await conn.query('UPDATE tasks SET user_id = ? WHERE user_id IS NULL', [r.insertId]);
     await conn.commit();
 
-    const user = { id: r.insertId, name, email };
+    const user = { id: r.insertId, name, email, theme: null };
     await startSession(req, user);
     res.status(201).json({ user });
   } catch (err) {
@@ -167,12 +168,12 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
   if (!email || !password) return res.status(400).json({ error: 'Enter your email and password.' });
 
   try {
-    const [rows] = await pool.query('SELECT id, name, email, password_hash FROM users WHERE email = ?', [email]);
+    const [rows] = await pool.query('SELECT id, name, email, theme, password_hash FROM users WHERE email = ?', [email]);
     const row = rows[0];
     const ok = await bcrypt.compare(password, row ? row.password_hash : DUMMY_HASH);
     if (!row || !ok) return res.status(401).json({ error: 'Incorrect email or password.' });
 
-    const user = { id: row.id, name: row.name, email: row.email };
+    const user = { id: row.id, name: row.name, email: row.email, theme: row.theme };
     await startSession(req, user);
     res.json({ user });
   } catch (err) {
@@ -197,12 +198,25 @@ app.post('/api/auth/logout', (req, res) => {
 app.get('/api/auth/me', async (req, res) => {
   if (!req.session.userId) return res.status(401).json({ error: 'Not signed in' });
   try {
-    const [rows] = await pool.query('SELECT id, name, email FROM users WHERE id = ?', [req.session.userId]);
+    const [rows] = await pool.query('SELECT id, name, email, theme FROM users WHERE id = ?', [req.session.userId]);
     if (!rows[0]) return req.session.destroy(() => res.status(401).json({ error: 'Not signed in' }));
     res.json({ user: rows[0] });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to load account' });
+  }
+});
+
+// PUT /api/auth/theme — remember the user's light/dark choice on their account
+app.put('/api/auth/theme', requireAuth, async (req, res) => {
+  const theme = req.body.theme;
+  if (!THEMES.includes(theme)) return res.status(400).json({ error: 'Invalid theme.' });
+  try {
+    await pool.query('UPDATE users SET theme = ? WHERE id = ?', [theme, req.session.userId]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to save theme' });
   }
 });
 
@@ -702,6 +716,7 @@ async function ensureTables() {
     email          VARCHAR(255) NOT NULL UNIQUE,
     password_hash  VARCHAR(255) NOT NULL,
     notes          MEDIUMTEXT NULL,
+    theme          VARCHAR(5) NULL,
     created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB`);
 
@@ -734,6 +749,7 @@ async function ensureTables() {
     return true;
   };
   await addColumnIfMissing('users', 'notes', 'MEDIUMTEXT NULL');
+  await addColumnIfMissing('users', 'theme', 'VARCHAR(5) NULL');
   await addColumnIfMissing('tasks', 'deleted_at', 'DATETIME NULL');
   await addColumnIfMissing('tasks', 'priority', "ENUM('Low','Medium','High') NOT NULL DEFAULT 'Medium'");
   if (await addColumnIfMissing('tasks', 'completed_at', 'DATETIME NULL')) {

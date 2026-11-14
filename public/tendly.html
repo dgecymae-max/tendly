@@ -6,6 +6,16 @@
 <title>Tendly</title>
 <link rel="icon" type="image/png" href="/tendly-icon.png?v=2">
 <link rel="apple-touch-icon" href="/tendly-icon.png?v=2">
+<!-- Apply the saved theme before the CSS loads, so there is no flash of the wrong theme -->
+<script>
+(function(){
+  try{
+    var t = localStorage.getItem('tendly.theme');
+    if(t!=='light' && t!=='dark') t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+  }catch(e){}
+})();
+</script>
 <link rel="stylesheet" href="tendly.css">
 </head>
 <body>
@@ -114,33 +124,13 @@
             <button class="view-btn" data-view="calendar" type="button" title="Full-screen calendar">📅 Month</button>
           </div>
         </div>
+        <!-- Sort + filters: the controls are built from the FILTERS / SORTS config in the script -->
         <div class="board-tools section-body" id="boardTools">
-          <label class="bt-field bt-sort">Sort
-            <select id="sortSelect">
-              <option value="added">Date added</option>
-              <option value="due">Due date</option>
-              <option value="priority">Priority</option>
-              <option value="newest">Newest first</option>
-              <option value="az">A → Z</option>
-            </select>
-          </label>
-          <label class="bt-field">Priority
-            <select id="filterPriority">
-              <option value="all">All</option>
-              <option value="High">High</option>
-              <option value="Medium">Medium</option>
-              <option value="Low">Low</option>
-            </select>
-          </label>
-          <label class="bt-field">Status
-            <select id="filterStatus">
-              <option value="all">All</option>
-              <option value="Not started">Not started</option>
-              <option value="Working on it">Working on it</option>
-              <option value="Stuck">Stuck</option>
-            </select>
-          </label>
-          <button class="bt-reset" id="toolsReset" type="button" style="display:none">✕ Reset</button>
+          <div class="bt-controls" id="btControls"></div>
+          <div class="bt-summary">
+            <span class="bt-result" id="btResult"></span>
+            <button class="bt-reset" id="toolsReset" type="button" hidden>✕ Reset</button>
+          </div>
         </div>
         <div class="cards section-body" id="activeBody"></div>
       </div>
@@ -601,7 +591,8 @@
     const active = sortTasks(boardList.filter(t=>t.status!=='Done'));
     const activeBody = document.getElementById('activeBody');
     const calMode = viewMode==='calendar';
-    syncTools(calMode);
+    const openCount = list.filter(t=>t.status!=='Done').length;
+    syncTools(calMode, calMode ? boardList.length : active.length, calMode ? list.length : openCount);
     document.getElementById('mainWrap').classList.toggle('calendar-mode', calMode);
     document.getElementById('activeTitle').textContent = calMode ? 'Calendar' : 'In progress';
     document.getElementById('activeCount').textContent = calMode ? '' : active.length;
@@ -614,7 +605,7 @@
       activeBody.appendChild(buildBigCalendar(boardList));
     } else {
       if(active.length===0){
-        const filtered = (filterPriority!=='all' || filterStatus!=='all') && list.some(t=>t.status!=='Done');
+        const filtered = activeFilterCount()>0 && list.some(t=>t.status!=='Done');
         activeBody.innerHTML = filtered
           ? '<div class="empty-note">No tasks match these filters.</div>'
           : '<div class="empty-note">Nothing in progress. Add a task to get started.</div>';
@@ -672,47 +663,87 @@
   }
 
   // ---------- Sorting + filtering the board ----------
-  const SORT_MODES = ['added','due','priority','newest','az'];
+  // One config drives the toolbar, the saved state and the filter logic.
+  // To add another filter later, add one entry to FILTERS.
+  const TOOLS_KEY = 'tendly.tools';
   const PRIO_RANK = { High:0, Medium:1, Low:2 };
-  let sortMode = 'added', filterPriority = 'all', filterStatus = 'all';
-  try{
-    const saved = JSON.parse(localStorage.getItem('tendly.tools') || '{}');
-    if(SORT_MODES.includes(saved.sort)) sortMode = saved.sort;
-    if(['all','High','Medium','Low'].includes(saved.priority)) filterPriority = saved.priority;
-    if(['all','Not started','Working on it','Stuck'].includes(saved.status)) filterStatus = saved.status;
-  }catch(e){ /* storage blocked or bad data */ }
+  const SORTS = [
+    { value:'added',    label:'Date added' },
+    { value:'due',      label:'Due date' },
+    { value:'priority', label:'Priority' },
+    { value:'newest',   label:'Newest first' },
+    { value:'az',       label:'A → Z' },
+  ];
+  const FILTERS = {
+    priority: { label:'Priority', options:['High','Medium','Low'],
+                match:(t,v)=> (t.priority||'Medium')===v },
+    status:   { label:'Status',   options:['Not started','Working on it','Stuck'],
+                match:(t,v)=> t.status===v },
+  };
+  const defaultTools = ()=> ({ sort:'added', priority:'all', status:'all' });
 
-  function saveTools(){
-    try{ localStorage.setItem('tendly.tools', JSON.stringify({ sort:sortMode, priority:filterPriority, status:filterStatus })); }catch(e){}
+  function loadTools(){
+    const t = defaultTools();
+    try{
+      const s = JSON.parse(localStorage.getItem(TOOLS_KEY) || '{}');
+      if(SORTS.some(o=>o.value===s.sort)) t.sort = s.sort;
+      Object.keys(FILTERS).forEach(k=>{ if(FILTERS[k].options.includes(s[k])) t[k] = s[k]; });
+    }catch(e){ /* storage blocked or bad data */ }
+    return t;
   }
-  function toolsActive(){ return sortMode!=='added' || filterPriority!=='all' || filterStatus!=='all'; }
+  let tools = loadTools();
+  function saveTools(){
+    try{ localStorage.setItem(TOOLS_KEY, JSON.stringify(tools)); }catch(e){}
+  }
+
+  const activeFilterCount = ()=> Object.keys(FILTERS).filter(k=>tools[k]!=='all').length;
+  const toolsActive = ()=> tools.sort!==defaultTools().sort || activeFilterCount()>0;
   function rankOf(t){ return PRIO_RANK[t.priority || 'Medium']; }
+
   function applyBoardFilters(list){
-    return list.filter(t=> (filterPriority==='all' || (t.priority||'Medium')===filterPriority)
-                        && (filterStatus==='all' || t.status===filterStatus));
+    return list.filter(t=> Object.keys(FILTERS).every(k=> tools[k]==='all' || FILTERS[k].match(t, tools[k])));
   }
   function sortTasks(arr){
     const a = arr.slice();
     const dueKey = t=> t.due || '9999-12-31';
-    if(sortMode==='due')           a.sort((x,y)=> dueKey(x).localeCompare(dueKey(y)) || rankOf(x)-rankOf(y) || x.id-y.id);
-    else if(sortMode==='priority') a.sort((x,y)=> rankOf(x)-rankOf(y) || dueKey(x).localeCompare(dueKey(y)) || x.id-y.id);
-    else if(sortMode==='newest')   a.sort((x,y)=> y.id-x.id);
-    else if(sortMode==='az')       a.sort((x,y)=> x.title.localeCompare(y.title));
-    else                           a.sort((x,y)=> x.id-y.id); // date added
+    if(tools.sort==='due')           a.sort((x,y)=> dueKey(x).localeCompare(dueKey(y)) || rankOf(x)-rankOf(y) || x.id-y.id);
+    else if(tools.sort==='priority') a.sort((x,y)=> rankOf(x)-rankOf(y) || dueKey(x).localeCompare(dueKey(y)) || x.id-y.id);
+    else if(tools.sort==='newest')   a.sort((x,y)=> y.id-x.id);
+    else if(tools.sort==='az')       a.sort((x,y)=> x.title.localeCompare(y.title));
+    else                             a.sort((x,y)=> x.id-y.id); // date added
     return a;
   }
-  function syncTools(calMode){
-    document.getElementById('sortSelect').value = sortMode;
-    document.getElementById('filterPriority').value = filterPriority;
-    document.getElementById('filterStatus').value = filterStatus;
-    document.getElementById('toolsReset').style.display = toolsActive() ? '' : 'none';
+
+  // Build the toolbar once from the config
+  (function buildToolbar(){
+    const opt = (v,l)=> `<option value="${v}">${l}</option>`;
+    const sort = `<label class="bt-field bt-sort">Sort
+      <select data-tool="sort">${SORTS.map(o=>opt(o.value,o.label)).join('')}</select></label>`;
+    const filters = Object.keys(FILTERS).map(k=>`<label class="bt-field">${FILTERS[k].label}
+      <select data-tool="${k}">${opt('all','All')}${FILTERS[k].options.map(o=>opt(o,o)).join('')}</select></label>`).join('');
+    document.getElementById('btControls').innerHTML = sort + '<span class="bt-divider"></span>' + filters;
+  })();
+
+  // Keep the controls in step with the state: values, highlight, result count, reset button
+  function syncTools(calMode, shown, total){
+    document.querySelectorAll('#boardTools [data-tool]').forEach(sel=>{
+      const k = sel.dataset.tool;
+      sel.value = tools[k];
+      sel.classList.toggle('is-set', k!=='sort' && tools[k]!=='all');
+    });
+    document.getElementById('btResult').textContent = activeFilterCount() ? `Showing ${shown} of ${total}` : '';
+    document.getElementById('toolsReset').hidden = !toolsActive();
     document.getElementById('boardTools').classList.toggle('cal', !!calMode); // sorting only matters for cards
   }
-  document.getElementById('sortSelect').addEventListener('change', (e)=>{ sortMode = e.target.value; saveTools(); render(); });
-  document.getElementById('filterPriority').addEventListener('change', (e)=>{ filterPriority = e.target.value; saveTools(); render(); });
-  document.getElementById('filterStatus').addEventListener('change', (e)=>{ filterStatus = e.target.value; saveTools(); render(); });
+
+  document.getElementById('boardTools').addEventListener('change', (e)=>{
+    const k = e.target.dataset && e.target.dataset.tool;
+    if(!k) return;
+    tools[k] = e.target.value;
+    saveTools(); render();
+  });
   document.getElementById('toolsReset').addEventListener('click', ()=>{
-    sortMode = 'added'; filterPriority = 'all'; filterStatus = 'all';
+    tools = defaultTools();
     saveTools(); render();
   });
 
@@ -1430,17 +1461,37 @@
     if(!e.target.closest('.notif-wrap')) notifPanel.classList.remove('open');
   });
 
-  // Theme toggle (a switch inside the profile menu)
+  // Theme toggle (a switch inside the profile menu).
+  // Remembered in this browser (instant, no flash) and on the account (follows the user to other devices).
   const themeBtn = document.getElementById('themeToggle');
-  function applyTheme(theme){
+  const THEME_KEY = 'tendly.theme';
+  const systemTheme = ()=> (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+  function savedTheme(){
+    try{ const t = localStorage.getItem(THEME_KEY); return (t==='light' || t==='dark') ? t : null; }
+    catch(e){ return null; }
+  }
+  function saveThemeToServer(theme){
+    if(!currentUser) return;
+    fetch(`${API_BASE}/auth/theme`, {
+      method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({theme})
+    }).catch(()=>{ /* the browser copy still works */ });
+  }
+  // opts: remember (store in this browser, default true) · persist (save to the account) · rerender (default true)
+  function applyTheme(theme, opts){
+    const o = Object.assign({remember:true, persist:false, rerender:true}, opts);
+    theme = theme==='light' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', theme);
     themeBtn.setAttribute('aria-checked', theme==='dark' ? 'true' : 'false');
     document.querySelector('#themeRow .pm-icon').textContent = theme==='dark' ? '🌙' : '☀️';
-    render(); // status colors are read from CSS vars, so re-render after a theme swap
+    if(o.remember){ try{ localStorage.setItem(THEME_KEY, theme); }catch(e){} }
+    if(o.persist) saveThemeToServer(theme);
+    if(o.rerender) render(); // status colors are read from CSS vars, so re-render after a theme swap
   }
+  // sync the switch with whatever theme is already applied on load (nothing is stored yet)
+  applyTheme(savedTheme() || systemTheme(), {remember:false, rerender:false});
   document.getElementById('themeRow').addEventListener('click', ()=>{
     const current = document.documentElement.getAttribute('data-theme');
-    applyTheme(current==='dark' ? 'light' : 'dark');
+    applyTheme(current==='dark' ? 'light' : 'dark', {persist:true});
   });
 
   // ---------- Done tasks list ----------
@@ -2358,6 +2409,9 @@
 
   function applyUser(user){
     currentUser = user;
+    // the account's saved theme wins; a brand-new account adopts this browser's choice
+    if(user.theme) applyTheme(user.theme, {rerender:false});
+    else if(savedTheme()) saveThemeToServer(savedTheme());
     const initial = ((user.name || user.email || '?').trim().charAt(0) || '?').toUpperCase();
     document.getElementById('avatarInitial').textContent = initial;
     document.getElementById('pmAvatar').textContent = initial;
